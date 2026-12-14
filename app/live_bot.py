@@ -569,12 +569,14 @@ async def buttons(call: CallbackQuery, bot: Bot):
         elif call.data == "enable":
             task = monitor_tasks.get(call.from_user.id)
             if task is None or task.done():
+                await db.set_monitor(call.from_user.id, chat_id, True)
                 monitor_tasks[call.from_user.id] = asyncio.create_task(
                     monitor(bot, chat_id, call.from_user.id)
                 )
             await bot.send_message(chat_id, "Автообновление включено для твоего аккаунта.")
         elif call.data == "disable":
             task = monitor_tasks.pop(call.from_user.id, None)
+            await db.set_monitor(call.from_user.id, chat_id, False)
             if task:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -607,6 +609,12 @@ async def main():
     await db.init()
     bot = Bot(config.bot_token)
     try:
+        for saved in await db.enabled_monitors():
+            user_id = int(saved["user_id"])
+            chat_id = int(saved["chat_id"])
+            monitor_tasks[user_id] = asyncio.create_task(
+                monitor(bot, chat_id, user_id)
+            )
         await dp.start_polling(bot)
     finally:
         tasks = list(monitor_tasks.values())
