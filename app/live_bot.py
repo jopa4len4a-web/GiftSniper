@@ -1,6 +1,7 @@
 import asyncio
 from contextlib import suppress
 from pathlib import Path
+from datetime import datetime, timezone
 import json
 import secrets
 import time
@@ -27,7 +28,7 @@ def menu():
         [InlineKeyboardButton(text="Marketplace: обновить", callback_data="market"),
          InlineKeyboardButton(text="Floor", callback_data="floor")],
         [InlineKeyboardButton(text="Каталог подарков", callback_data="catalog"),
-         InlineKeyboardButton(text="Подключить аккаунт", callback_data="account")],
+         InlineKeyboardButton(text="Аккаунт и сессия", callback_data="account")],
         [InlineKeyboardButton(text="Запустить мониторинг", callback_data="enable"),
          InlineKeyboardButton(text="Остановить", callback_data="disable")],
         [InlineKeyboardButton(text="История", callback_data="history"),
@@ -68,10 +69,19 @@ async def send_long(bot: Bot, chat_id: int, value: str):
         await bot.send_message(chat_id, part, disable_web_page_preview=True)
 
 
-async def sync_market():
+async def sync_market(force: bool = True):
     # Serialize refreshes: simultaneous /market and /scan calls must not
     # overwrite each other's active snapshot.
     async with market_sync_lock:
+        overview = await db.market_overview()
+        if not force and overview["last_market_sync"]:
+            try:
+                last_sync = datetime.fromisoformat(overview["last_market_sync"])
+                age = (datetime.now(timezone.utc) - last_sync).total_seconds()
+                if age < max(60, config.market_interval):
+                    return None, int(overview["market_listings"])
+            except (TypeError, ValueError):
+                pass
         collector = TelegramMarketplace()
         result = await collector.collect()
         if not result.catalog:
@@ -83,7 +93,7 @@ async def sync_market():
 
 
 async def show_market(bot: Bot, chat_id: int):
-    result, count = await sync_market()
+    result, count = await sync_market(force=True)
     overview = await db.market_overview()
     await send_long(
         bot, chat_id,
@@ -95,8 +105,9 @@ async def show_market(bot: Bot, chat_id: int):
     )
 
 
-async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | None = None):
-    result, count = await sync_market()
+async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | None = None, force_refresh=True):
+    result, count = await sync_market(force=force_refresh)
+    overview = await db.market_overview()
     rows = await db.all_active()
     recipient_id = int(user_id if user_id is not None else chat_id)
     threshold = float(await db.get_user_setting(
@@ -105,7 +116,7 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
     floors, deals = analyze(rows, threshold)
     await db.record_scan(len(rows), len(floors))
     lines = [
-        f"Marketplace: {count} активных объявлений, {result.gift_types} типов подарков.",
+        f"Marketplace: {count} активных объявлений, {result.gift_types if result else overview['gift_types']} типов подарков." + (" (обновлено сейчас)." if result else " (использован свежий снимок)."),
         f"Floor-групп: {len(floors)}.",
     ]
     if floors:
@@ -133,7 +144,7 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
 async def monitor(bot: Bot, chat_id: int, user_id: int):
     while True:
         try:
-            await scan_and_report(bot, chat_id, quiet=True, user_id=user_id)
+            await scan_and_report(bot, chat_id, quiet=True, user_id=user_id, force_refresh=False)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
