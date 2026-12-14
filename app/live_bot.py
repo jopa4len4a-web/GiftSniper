@@ -18,8 +18,7 @@ from app.marketplace import TelegramMarketplace
 
 db = Database(config.db_path)
 dp = Dispatcher()
-monitor_enabled = False
-monitor_task = None
+monitor_tasks: dict[int, asyncio.Task] = {}
 market_sync_lock = asyncio.Lock()
 
 
@@ -96,7 +95,7 @@ async def show_market(bot: Bot, chat_id: int):
     )
 
 
-async def scan_and_report(bot: Bot, chat_id: int, quiet=False):
+async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | None = None):
     result, count = await sync_market()
     rows = await db.all_active()
     threshold = float(await db.get_setting("threshold", config.default_threshold))
@@ -111,8 +110,10 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False):
         for (model, background, symbol), price in sorted(floors.items()):
             lines.append(f"• {model} / {background} / {symbol}: {price:g} Stars")
     alerts = []
+    recipient_id = int(user_id if user_id is not None else chat_id)
     for row, reference, discount in deals:
-        if await db.add_alert_once(row["id"], reference, discount):
+        await db.add_alert_once(row["id"], reference, discount)
+        if await db.add_user_alert_once(recipient_id, row["id"], reference, discount):
             alerts.append(
                 f"{row['model']} / {row['background']} / {row['symbol']}\n"
                 f"{row['price']:g} Stars; ниже альтернативы на {discount:.1f}%\n{row['url']}"
@@ -127,11 +128,10 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False):
         await send_long(bot, chat_id, "GiftSniper — новые отклонения:\n\n" + "\n\n".join(alerts))
 
 
-async def monitor(bot: Bot, chat_id: int):
-    global monitor_enabled
-    while monitor_enabled:
+async def monitor(bot: Bot, chat_id: int, user_id: int):
+    while True:
         try:
-            await scan_and_report(bot, chat_id, quiet=True)
+            await scan_and_report(bot, chat_id, quiet=True, user_id=user_id)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -395,7 +395,7 @@ async def status_cmd(message: Message):
     market = await db.market_overview()
     session = Path(config.tg_session_path + ".session").exists()
     await message.answer(
-        f"Мониторинг: {'включён' if monitor_enabled else 'выключен'}\n"
+        f"Мониторинг: {'включён' if message.from_user.id in monitor_tasks and not monitor_tasks[message.from_user.id].done() else 'выключен'}\n"
         f"Telegram session: {'найдена' if session else 'нет'}\n"
         f"Типов подарков: {market['gift_types']}\n"
         f"Объявлений Marketplace: {market['market_listings']}\n"
@@ -423,7 +423,6 @@ async def history_cmd(message: Message):
 
 @dp.callback_query(F.data.in_({"market", "floor", "catalog", "account", "enable", "disable", "history", "stats"}))
 async def buttons(call: CallbackQuery, bot: Bot):
-    global monitor_enabled, monitor_task
     if not admin(call.from_user.id) and not await db.has_access(
         call.from_user.id, call.from_user.username
     ):
@@ -468,18 +467,19 @@ async def buttons(call: CallbackQuery, bot: Bot):
                     parse_mode="HTML",
                 )
         elif call.data == "enable":
-            if not monitor_enabled:
-                monitor_enabled = True
-                monitor_task = asyncio.create_task(monitor(bot, chat_id))
-            await bot.send_message(chat_id, "Автообновление включено.")
+            task = monitor_tasks.get(call.from_user.id)
+            if task is None or task.done():
+                monitor_tasks[call.from_user.id] = asyncio.create_task(
+                    monitor(bot, chat_id, call.from_user.id)
+                )
+            await bot.send_message(chat_id, "Автообновление включено для твоего аккаунта.")
         elif call.data == "disable":
-            monitor_enabled = False
-            if monitor_task:
-                monitor_task.cancel()
+            task = monitor_tasks.pop(call.from_user.id, None)
+            if task:
+                task.cancel()
                 with suppress(asyncio.CancelledError):
-                    await monitor_task
-                monitor_task = None
-            await bot.send_message(chat_id, "Мониторинг остановлен.")
+                    await task
+            await bot.send_message(chat_id, "Твой мониторинг остановлен.")
         elif call.data == "history":
             rows = await db.history(20)
             await send_long(bot, chat_id, "\n".join(
@@ -502,7 +502,6 @@ async def buttons(call: CallbackQuery, bot: Bot):
 
 
 async def main():
-    global monitor_enabled, monitor_task
     if not config.bot_token or config.admin_id <= 0:
         raise RuntimeError("Заполни BOT_TOKEN и числовой ADMIN_ID.")
     await db.init()
@@ -510,9 +509,11 @@ async def main():
     try:
         await dp.start_polling(bot)
     finally:
-        monitor_enabled = False
-        if monitor_task:
-            monitor_task.cancel()
+        tasks = list(monitor_tasks.values())
+        monitor_tasks.clear()
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
             with suppress(asyncio.CancelledError):
-                await monitor_task
+                await task
         await bot.session.close()
