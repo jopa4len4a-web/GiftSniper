@@ -71,11 +71,11 @@ async def send_long(bot: Bot, chat_id: int, value: str):
         await bot.send_message(chat_id, part, disable_web_page_preview=True)
 
 
-def price_check_keyboard(listing_id: int):
+def price_check_keyboard(listing_id: int, shown_price: float):
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(
             text="Проверить цену сейчас",
-            callback_data=f"pricecheck:{int(listing_id)}",
+            callback_data=f"pricecheck:{int(listing_id)}:{float(shown_price):g}",
         )
     ]])
 
@@ -167,7 +167,7 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
                 f"Цена снимка: {row['price']:g} Stars; "
                 f"ниже альтернативы на {discount:.1f}%\n{row['url']}\n\n"
                 "Перед тем как открывать объявление, проверь актуальную цену:",
-                reply_markup=price_check_keyboard(row["id"]),
+                reply_markup=price_check_keyboard(row["id"], row["price"]),
                 disable_web_page_preview=True,
             )
 
@@ -605,9 +605,13 @@ async def pricecheck_listing(call: CallbackQuery):
         return
 
     try:
-        listing_id = int((call.data or "").partition(":")[2])
+        _prefix, raw_id, raw_shown_price = (call.data or "").split(":", 2)
+        listing_id = int(raw_id)
+        shown_price = float(raw_shown_price)
+        if not shown_price > 0 or not shown_price < float("inf"):
+            raise ValueError
     except (TypeError, ValueError):
-        await call.answer("Некорректный ID объявления.", show_alert=True)
+        await call.answer("Некорректные данные проверки.", show_alert=True)
         return
 
     listing = await db.market_listing_by_id(listing_id)
@@ -639,7 +643,7 @@ async def pricecheck_listing(call: CallbackQuery):
         )
         return
 
-    previous_price = float(listing["price"])
+    previous_price = shown_price
     if abs(current_price - previous_price) < 0.000001:
         await call.message.answer(
             f"Цена проверена через Telegram: {current_price:g} Stars. "
@@ -647,7 +651,7 @@ async def pricecheck_listing(call: CallbackQuery):
         )
     else:
         await call.message.answer(
-            f"Цена изменилась: в снимке было {previous_price:g} Stars, "
+            f"Цена изменилась: в уведомлении было {previous_price:g} Stars, "
             f"сейчас Telegram возвращает {current_price:g} Stars.\n"
             "Не ориентируйся на прежнюю сумму. Это только проверка цены; "
             "покупка не выполняется."
