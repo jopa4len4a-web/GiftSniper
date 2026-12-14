@@ -2,13 +2,20 @@ from collections import defaultdict
 
 
 def group_key(row):
-    """Keep Floors isolated by Telegram base gift type and all three traits."""
-    gift_id = row.get("gift_id")
+    """Keep Floors isolated by Telegram base gift type and all three traits.
+
+    Supports both plain dictionaries (tests/imports) and sqlite3.Row objects
+    returned by the live database layer.
+    """
+    try:
+        gift_id = row["gift_id"]
+    except (KeyError, IndexError, TypeError):
+        gift_id = None
     return (
         int(gift_id) if gift_id is not None else None,
-        row["model"].strip().casefold(),
-        row["background"].strip().casefold(),
-        row["symbol"].strip().casefold(),
+        str(row["model"]).strip().casefold(),
+        str(row["background"]).strip().casefold(),
+        str(row["symbol"]).strip().casefold(),
     )
 
 
