@@ -1,15 +1,22 @@
 from collections import defaultdict
 
+
 def group_key(row):
-    return (row["model"].strip().casefold(),
-            row["background"].strip().casefold(),
-            row["symbol"].strip().casefold())
+    """Keep Floors isolated by Telegram base gift type and all three traits."""
+    gift_id = row.get("gift_id")
+    return (
+        int(gift_id) if gift_id is not None else None,
+        row["model"].strip().casefold(),
+        row["background"].strip().casefold(),
+        row["symbol"].strip().casefold(),
+    )
+
 
 def analyze(listings, threshold_percent):
     """
-    For each listing, compare it with the cheapest *other* listing in the
-    exact same model/background/symbol group. A lone listing cannot be called
-    a bargain because there is no independent comparison price.
+    Compare each listing with the cheapest *other* listing in the exact same
+    gift type + model + background + symbol group. A lone listing cannot be
+    called a bargain because there is no independent comparison price.
     """
     groups = defaultdict(list)
     for row in listings:
@@ -23,7 +30,11 @@ def analyze(listings, threshold_percent):
         if len(rows) < 2:
             continue
         for row in rows:
-            alternatives = [float(other["price"]) for other in rows if other["id"] != row["id"]]
+            alternatives = [
+                float(other["price"])
+                for other in rows
+                if other["id"] != row["id"]
+            ]
             if not alternatives:
                 continue
             reference = min(alternatives)
