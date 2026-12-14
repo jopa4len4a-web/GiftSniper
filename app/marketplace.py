@@ -1,0 +1,163 @@
+import asyncio
+from dataclasses import dataclass
+from typing import Any
+
+from telethon import TelegramClient, functions
+from telethon.errors import FloodWaitError
+
+from app.config import config
+
+
+@dataclass
+class MarketSyncResult:
+    gift_types: int
+    listings: list[dict[str, Any]]
+    pages: int
+
+
+def _attribute_names(gift) -> tuple[str, str, str]:
+    model = background = symbol = "Unknown"
+    for attr in getattr(gift, "attributes", []) or []:
+        kind = type(attr).__name__.lower()
+        name = str(getattr(attr, "name", "") or "").strip() or "Unknown"
+        if "model" in kind:
+            model = name
+        elif "backdrop" in kind:
+            background = name
+        elif "pattern" in kind:
+            symbol = name
+    return model, background, symbol
+
+
+def _stars_price(gift) -> float | None:
+    amounts = getattr(gift, "resell_amount", None) or []
+    if not amounts:
+        return None
+    amount = amounts[0]
+    value = getattr(amount, "amount", None)
+    if value is None:
+        value = getattr(amount, "stars", None)
+    if value is None:
+        return None
+    nanos = getattr(amount, "nanos", 0) or 0
+    return float(value) + float(nanos) / 1_000_000_000
+
+
+def _gift_title(gift) -> str:
+    title = getattr(gift, "title", None)
+    if title:
+        return str(title)
+    sticker = getattr(gift, "sticker", None)
+    alt = getattr(sticker, "alt", None)
+    return str(alt or f"Gift {getattr(gift, 'id', 'unknown')}")
+
+
+class TelegramMarketplace:
+    """Read-only MTProto marketplace collector. No payment or mutation methods."""
+
+    def __init__(self):
+        if not config.tg_api_id or not config.tg_api_hash:
+            raise RuntimeError("Не заданы TG_API_ID и TG_API_HASH.")
+        self.client = TelegramClient(
+            config.tg_session_path, config.tg_api_id, config.tg_api_hash
+        )
+
+    async def connect(self):
+        await self.client.connect()
+        if not await self.client.is_user_authorized():
+            await self.client.disconnect()
+            raise RuntimeError(
+                "Пользовательская сессия не авторизована. "
+                "Запусти python -m app.account_setup в консоли BotHost."
+            )
+
+    async def disconnect(self):
+        if self.client.is_connected():
+            await self.client.disconnect()
+
+    async def collect(self) -> MarketSyncResult:
+        await self.connect()
+        listings: list[dict[str, Any]] = []
+        gift_types: list[dict[str, Any]] = []
+        pages = 0
+        try:
+            catalog = await self.client(functions.payments.GetStarGiftsRequest(hash=0))
+            base_gifts = getattr(catalog, "gifts", []) or []
+
+            for base in base_gifts:
+                gift_id = int(getattr(base, "id", 0) or 0)
+                if not gift_id:
+                    continue
+                resale_count = int(getattr(base, "availability_resale", 0) or 0)
+                gift_types.append({
+                    "gift_id": gift_id,
+                    "title": _gift_title(base),
+                    "base_price": int(getattr(base, "stars", 0) or 0),
+                    "resale_count": resale_count,
+                    "variants": [],
+                })
+                if resale_count <= 0:
+                    continue
+
+                offset = ""
+                seen_offsets = set()
+                while True:
+                    try:
+                        response = await self.client(
+                            functions.payments.GetResaleStarGiftsRequest(
+                                gift_id=gift_id,
+                                offset=offset,
+                                limit=100,
+                                sort_by_price=True,
+                                stars_only=True,
+                                attributes_hash=0 if not offset else None,
+                            )
+                        )
+                    except FloodWaitError as exc:
+                        await asyncio.sleep(exc.seconds + 1)
+                        continue
+
+                    pages += 1
+                    for item in (getattr(response, "gifts", []) or []):
+                        slug = str(getattr(item, "slug", "") or "").strip()
+                        price = _stars_price(item)
+                        if not slug or price is None or price <= 0:
+                            continue
+                        model, background, symbol = _attribute_names(item)
+                        market_key = "|".join(
+                            (str(gift_id), model.casefold(),
+                             background.casefold(), symbol.casefold())
+                        )
+                        listings.append({
+                            "gift_id": gift_id,
+                            "gift_num": getattr(item, "num", None),
+                            "slug": slug,
+                            "model": model,
+                            "background": background,
+                            "symbol": symbol,
+                            "price": price,
+                            "url": f"https://t.me/nft/{slug}",
+                            "market_key": market_key,
+                        })
+
+                    next_offset = getattr(response, "next_offset", None)
+                    if not next_offset or next_offset == offset or next_offset in seen_offsets:
+                        break
+                    seen_offsets.add(next_offset)
+                    offset = next_offset
+                    await asyncio.sleep(0.15)
+
+            by_id = {item["gift_id"]: item for item in gift_types}
+            variants: dict[int, set[str]] = {}
+            for row in listings:
+                variants.setdefault(row["gift_id"], set()).add(
+                    " / ".join((row["model"], row["background"], row["symbol"]))
+                )
+            for gift_id, values in variants.items():
+                by_id[gift_id]["variants"] = sorted(values)
+
+            return MarketSyncResult(
+                gift_types=len(gift_types), listings=listings, pages=pages
+            )
+        finally:
+            await self.disconnect()
