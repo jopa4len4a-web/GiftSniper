@@ -32,6 +32,7 @@ class Config:
     tg_api_id: int = _int_env("TG_API_ID", 0)
     tg_api_hash: str = (os.getenv("TG_API_HASH") or "").strip()
     tg_session_path: str = (os.getenv("TG_SESSION_PATH") or "data/telegram_userbot").strip()
+    tg_session_encryption_key: str = (os.getenv("TG_SESSION_ENCRYPTION_KEY") or "").strip()
 
 
 config = Config()
