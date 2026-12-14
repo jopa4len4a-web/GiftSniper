@@ -973,8 +973,9 @@ async def main():
             )
         await dp.start_polling(bot)
     finally:
-        tasks = list(monitor_tasks.values())
+        tasks = list(monitor_tasks.values()) + list(market_refresh_tasks.values())
         monitor_tasks.clear()
+        market_refresh_tasks.clear()
         for task in tasks:
             task.cancel()
         for task in tasks:
