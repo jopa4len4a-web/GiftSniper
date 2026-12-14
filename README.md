@@ -63,23 +63,17 @@ Optional:
 
 The optional `/link` flow only verifies that a Telegram account belongs to the requesting user. It does not upload a Telethon session and does not change the Marketplace data source. The read-only collector uses the single server session configured by `TG_SESSION_PATH`.
 
-### First-time setup on BotHost (no interactive terminal input required)
+### First-time MTProto setup on BotHost (without QR)
 
 1. Set `BOT_TOKEN`, `ADMIN_ID`, `TG_API_ID`, `TG_API_HASH` and a private 64-character hex `TG_SESSION_ENCRYPTION_KEY` in BotHost project settings.
-2. Ensure `/app/data` is mounted to persistent storage. The default compose file maps it to `./data`.
-3. Rebuild the Docker image and start the container so the new `qrcode` dependency is installed.
-4. Open the container console and run exactly once:
+2. Ensure `/app/data` is mounted to persistent storage.
+3. Rebuild the Docker image and start the container.
+4. Open the container console and run once: `python -m app.account_setup`.
+5. Enter the Telegram phone number in the console. Telegram sends a one-time login code to the official Telegram app; enter that code in the console prompt. The code input is hidden and is not stored. Do not send the code to the bot or anyone else.
+6. If Telegram requires a 2FA password, setup stops. Accounts with 2FA are not supported; the password is never requested or stored.
+7. The session is saved encrypted at `TG_SESSION_PATH.enc`. Restart the bot; it reuses that session and setup is not needed on every restart.
 
-   `python -m app.account_setup`
-
-5. The console prints an ASCII QR code. On a second device, open the official Telegram app → Settings → Devices → Link Desktop Device, then scan the QR code shown in the BotHost console. Do not send or publish the QR code; it is a one-time login credential.
-6. If Telegram reports that the account has 2-Step Verification enabled, setup stops and reports that this account type is unsupported. GiftSniper does not request or store the 2FA password.
-7. Confirm that the console reports the account is connected. The session is stored as AES-256-GCM encrypted data at `TG_SESSION_PATH.enc` inside persistent `/app/data`. Keep `TG_SESSION_ENCRYPTION_KEY` separate from the data volume. Losing the key makes the encrypted session unrecoverable.
-8. Restart the main bot container. It should reuse the authorized session; do not run account setup on every restart.
-
-If the QR expires, run the setup command again to generate a fresh one. If the session is already authorized, the command only reports the connected account and exits. New authorizations that require a 2FA password are rejected; the setup never asks for that password.
-
-Never send login codes, 2FA passwords, QR login tokens, or `.session` files to the bot or another user. Keep the BotHost data volume private.
+This flow uses MTProto phone-code authorization directly in the private BotHost console. It does not generate or scan a QR code. Keep the console private and keep `TG_SESSION_ENCRYPTION_KEY` separate from the data volume. Losing the key makes the encrypted session unrecoverable.
 
 Monitoring preferences, notification history and virtual simulation balances are per-user. The Marketplace snapshot is shared.
 
