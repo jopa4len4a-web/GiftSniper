@@ -7,13 +7,12 @@ class Database:
 
     async def connect(self):
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        db = await aiosqlite.connect(self.path)
+        db = aiosqlite.connect(self.path)
         db.row_factory = aiosqlite.Row
-        await db.execute("PRAGMA foreign_keys=ON")
         return db
 
     async def init(self):
-        async with await self.connect() as db:
+        async with self.connect() as db:
             await db.executescript("""
             CREATE TABLE IF NOT EXISTS listings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
