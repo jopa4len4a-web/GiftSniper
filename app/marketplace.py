@@ -3,11 +3,13 @@ import math
 from dataclasses import dataclass
 from typing import Any
 
+import os
+
 from telethon import TelegramClient, functions
 from telethon.errors import FloodWaitError
 
 from app.config import config
-from app.session_store import load_session
+from app.session_store import encrypted_session_path, load_session, save_session
 
 
 @dataclass
@@ -124,12 +126,22 @@ class TelegramMarketplace:
 
     async def connect(self):
         await self.client.connect()
-        if not await self.client.is_user_authorized():
+        try:
+            if not await self.client.is_user_authorized():
+                raise RuntimeError(
+                    "MTProto-сессия не авторизована. Проверь TG_SESSION_STRING "
+                    "или создай новую сессию в Termux."
+                )
+
+            # On first boot, move the bootstrap StringSession into the
+            # encrypted persistent file. The environment value is no longer
+            # needed by this running process after this succeeds.
+            if not encrypted_session_path().is_file() and os.getenv("TG_SESSION_STRING"):
+                save_session(self.client.session)
+                os.environ.pop("TG_SESSION_STRING", None)
+        except Exception:
             await self.client.disconnect()
-            raise RuntimeError(
-                "Пользовательская сессия не авторизована. "
-                "Запусти python -m app.account_setup в консоли BotHost."
-            )
+            raise
 
     async def disconnect(self):
         if self.client.is_connected():
