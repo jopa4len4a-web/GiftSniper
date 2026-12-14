@@ -556,8 +556,7 @@ async def balance_cmd(message: Message):
     balance = float(await db.get_user_setting(message.from_user.id, "paper_balance", 0))
     rows = await db.paper_history(message.from_user.id, 1000)
     await message.answer(
-        "БАЛАНС
-"
+        "БАЛАНС\n"
         f"Виртуальные Stars: {balance:g}\n"
         f"Симулированных сделок: {len(rows)}\n\n"
         "Это тестовый баланс GiftSniper. Реальный баланс Telegram он не читает "
