@@ -1,6 +1,9 @@
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
+
+import aiosqlite
 
 from app.db import Database
 from app.market import analyze
@@ -45,6 +48,44 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
+
+    async def test_additive_migration_adds_marketplace_columns(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy.db"
+        async with aiosqlite.connect(legacy_path) as legacy:
+            await legacy.execute("""
+                CREATE TABLE listings (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    model TEXT NOT NULL COLLATE NOCASE,
+                    background TEXT NOT NULL COLLATE NOCASE,
+                    symbol TEXT NOT NULL COLLATE NOCASE,
+                    price REAL NOT NULL,
+                    url TEXT NOT NULL UNIQUE,
+                    source TEXT NOT NULL DEFAULT 'manual',
+                    active INTEGER NOT NULL DEFAULT 1
+                )
+            """)
+            await legacy.commit()
+
+        legacy_db = Database(str(legacy_path))
+        await legacy_db.init()
+        async with legacy_db.connect() as connection:
+            cursor = await connection.execute("PRAGMA table_info(listings)")
+            columns = {row["name"] for row in await cursor.fetchall()}
+        self.assertTrue({
+            "gift_id", "gift_num", "slug", "market_key", "last_seen_at"
+        }.issubset(columns))
+
+    async def test_duplicate_listing_url_updates_existing_row(self):
+        await self.db.add_listing(
+            "Model A", "Blue", "Star", 100, "https://example.com/duplicate"
+        )
+        await self.db.add_listing(
+            "Model B", "Red", "Moon", 80, "https://example.com/duplicate"
+        )
+        rows = await self.db.all_active()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["model"], "Model B")
+        self.assertEqual(rows[0]["price"], 80)
 
     async def test_database_crud_and_reopen(self):
         await self.db.add_listing("Model", "Blue", "Star", 125, "https://example.com/1")
