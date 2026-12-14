@@ -114,6 +114,15 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
         recipient_id, "threshold", config.default_threshold
     ))
     floors, deals = analyze(rows, threshold)
+    if deals:
+        verifier = TelegramMarketplace()
+        verified_ids = await verifier.verify_listings_current(
+            [row for row, _reference, _discount in deals]
+        )
+        deals = [
+            deal for deal in deals
+            if int(deal[0]["id"]) in verified_ids
+        ]
     await db.record_scan(len(rows), len(floors))
     lines = [
         f"Marketplace: {count} активных объявлений, {result.gift_types if result else overview['gift_types']} типов подарков." + (" (обновлено сейчас)." if result else " (использован свежий снимок)."),
