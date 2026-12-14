@@ -460,11 +460,19 @@ class Database:
             return cur.rowcount == 1
 
     async def add_user_alert_once(self, user_id, listing_id, floor, discount):
+        """Notify once per meaningful price/reference change, not once per listing forever."""
         async with self.connect() as db:
             cur = await db.execute("""
-                INSERT OR IGNORE INTO user_alerts(
+                INSERT INTO user_alerts(
                     user_id,listing_id,reference_floor,discount_percent
                 ) VALUES(?,?,?,?)
+                ON CONFLICT(user_id,listing_id) DO UPDATE SET
+                    reference_floor=excluded.reference_floor,
+                    discount_percent=excluded.discount_percent,
+                    created_at=CURRENT_TIMESTAMP
+                WHERE
+                    ROUND(user_alerts.reference_floor, 2) != ROUND(excluded.reference_floor, 2)
+                    OR ROUND(user_alerts.discount_percent, 1) != ROUND(excluded.discount_percent, 1)
             """, (int(user_id), int(listing_id), float(floor), float(discount)))
             await db.commit()
             return cur.rowcount == 1
