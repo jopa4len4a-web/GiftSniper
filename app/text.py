@@ -25,7 +25,7 @@ def split_message(value: str, limit: int = 3900) -> list[str]:
                     chunks.append(remaining[:cut])
                     remaining = remaining[cut:].lstrip()
             elif len(current) + 1 + len(remaining) <= limit:
-                current += "\\n" + remaining
+                current += "\n" + remaining
                 remaining = ""
             else:
                 chunks.append(current)
