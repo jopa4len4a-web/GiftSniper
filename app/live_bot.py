@@ -2,6 +2,8 @@ import asyncio
 from contextlib import suppress
 from pathlib import Path
 import json
+import secrets
+import time
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
@@ -262,9 +264,9 @@ async def link_account_cmd(message: Message):
     await message.answer(
         "Одноразовый код привязки (действует 10 минут):\\n"
         f"<code>{token}</code>\\n\\n"
-        "На своём компьютере запусти:\\n"
-        "<code>python -m app.companion --bot @ИМЯ_БОТА --token КОД</code>\\n"
-        "Подставь username этого бота и выданный код. Авторизация и сессия останутся на твоём устройстве.",
+        "На Android установи Termux, затем запусти локальный помощник GiftSniper.\\n"
+        "Введи username бота и этот код. Номер, код входа и 2FA вводятся только в Termux; "
+        "файл сессии остаётся на телефоне.",
         parse_mode="HTML",
     )
 
@@ -457,9 +459,8 @@ async def buttons(call: CallbackQuery, bot: Bot):
                     chat_id,
                     "Одноразовый код на 10 минут:\\n"
                     f"<code>{token}</code>\\n\\n"
-                    "На своём компьютере запусти:\\n"
-                    "<code>python -m app.companion --bot @ИМЯ_БОТА --token КОД</code>\\n"
-                    "Подставь username бота и этот код. Сессия останется локально.",
+                    "На Android запусти локальный помощник GiftSniper в Termux.\\n"
+                    "Введи username бота и этот код. Авторизация и файл сессии останутся на телефоне.",
                     parse_mode="HTML",
                 )
         elif call.data == "enable":
