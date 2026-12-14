@@ -22,6 +22,26 @@ The resale endpoint is a user-only MTProto method. The Bot API alone cannot retr
 
 The catalog contains all gift types returned by Telegram. Live resale rows exist only for gifts that Telegram reports as available for resale. Telegram may return incomplete/empty data, apply FloodWait, or change its API schema; the bot reports errors instead of fabricating prices.
 
+## Listing verification and public metadata
+
+Before a price alert is sent, the bot re-queries each candidate with
+`payments.getUniqueStarGift(slug)`. The alert is kept only if Telegram still
+returns the same collectible slug with the same Stars resale price. If the
+listing disappeared, changed price, or Telegram cannot verify it, the bot
+does not send that alert. Verification requests are serialized because all
+users share one server-side MTProto session.
+
+Telegram's `payments.getStarGifts` returns the current base gift catalog and
+base gift-type IDs; it is not an event stream for every newly created
+collectible instance. `payments.getResaleStarGifts` returns collectible
+instances currently listed for resale, including their slug, number,
+attributes and resale price. The unique-gift object may also contain optional
+`owner_id`, `owner_name` or `owner_address` fields, but these are not
+guaranteed. `payments.getUniqueStarGift` resolves a known slug; it does not
+provide a global directory of every user's gifts. The bot therefore reports
+only metadata actually returned by Telegram and does not infer private owners
+or crawl unrelated profiles.
+
 ## Environment
 
 Required:
