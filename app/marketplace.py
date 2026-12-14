@@ -94,15 +94,22 @@ def _gift_title(gift) -> str:
 
 
 
-def _matches_live_listing(listing, response) -> bool:
-    """Return true only when Telegram still exposes this slug at the same Stars price."""
+def _live_listing_price(expected_slug: str, response) -> float | None:
+    """Return Telegram's current resale price only for the exact requested slug."""
     gift = getattr(response, "gift", None)
     if gift is None:
-        return False
-    expected_slug = str(listing.get("slug") or "").strip()
+        return None
+    expected_slug = str(expected_slug or "").strip()
     current_slug = str(getattr(gift, "slug", "") or "").strip()
-    current_price = _stars_price(gift)
-    if not expected_slug or current_slug != expected_slug or current_price is None:
+    if not expected_slug or current_slug != expected_slug:
+        return None
+    return _stars_price(gift)
+
+
+def _matches_live_listing(listing, response) -> bool:
+    """Return true only when Telegram still exposes this slug at the same Stars price."""
+    current_price = _live_listing_price(listing.get("slug"), response)
+    if current_price is None:
         return False
     try:
         return math.isclose(
@@ -260,6 +267,28 @@ class TelegramMarketplace:
         finally:
             await self.disconnect()
 
+
+    async def fetch_current_listing_price(self, slug: str) -> float | None:
+        """
+        Read the current resale price for one exact collectible slug.
+
+        Returns None when Telegram no longer exposes that slug as a resale
+        listing. API/network errors are propagated so callers can distinguish
+        an unavailable listing from a failed verification.
+        """
+        slug = str(slug or "").strip()
+        if not slug:
+            return None
+        await self.connect()
+        try:
+            response = await _call_with_flood_wait(
+                self.client,
+                functions.payments.GetUniqueStarGiftRequest(slug=slug),
+                f"current price lookup for {slug}",
+            )
+            return _live_listing_price(slug, response)
+        finally:
+            await self.disconnect()
 
     async def verify_listings_current(self, listings) -> set[int]:
         """Recheck candidate resale slugs against Telegram immediately before alerting."""
