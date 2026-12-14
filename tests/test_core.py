@@ -1,5 +1,8 @@
+import tempfile
 import unittest
+from pathlib import Path
 
+from app.db import Database
 from app.market import analyze
 
 
@@ -32,6 +35,40 @@ class MarketTests(unittest.TestCase):
         floors, deals = analyze(rows, 0)
         self.assertEqual(len(floors), 1)
         self.assertEqual(deals, [])
+
+
+class DatabaseTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db = Database(str(Path(self.temp_dir.name) / "nested" / "test.db"))
+        await self.db.init()
+
+    async def asyncTearDown(self):
+        self.temp_dir.cleanup()
+
+    async def test_database_crud_and_reopen(self):
+        await self.db.add_listing("Model", "Blue", "Star", 125, "https://example.com/1")
+        rows = await self.db.all_active()
+        self.assertEqual(len(rows), 1)
+        listing_id = rows[0]["id"]
+        self.assertEqual(rows[0]["price"], 125)
+
+        await self.db.set_setting("threshold", 12.5)
+        self.assertEqual(await self.db.get_setting("threshold", 10), "12.5")
+
+        self.assertTrue(await self.db.add_alert_once(listing_id, 150, 16.6))
+        self.assertFalse(await self.db.add_alert_once(listing_id, 150, 16.6))
+        self.assertEqual(len(await self.db.history()), 1)
+
+        stats = await self.db.stats()
+        self.assertEqual(stats["listings"], 1)
+        self.assertEqual(stats["alerts"], 1)
+
+        await self.db.record_scan(1, 1)
+        self.assertEqual((await self.db.stats())["scans"], 1)
+
+        self.assertTrue(await self.db.deactivate(listing_id))
+        self.assertEqual(await self.db.all_active(), [])
 
 
 if __name__ == "__main__":
