@@ -274,6 +274,10 @@ class Database:
                     item["price"], item["url"], item["gift_id"],
                     item.get("gift_num"), item.get("slug"), item["market_key"], now,
                 ))
+            await db.execute("""
+                INSERT INTO settings(key,value) VALUES('last_market_sync',?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value
+            """, (now,))
             await db.commit()
         return len(listings)
 
@@ -292,8 +296,7 @@ class Database:
                 (SELECT COUNT(*) FROM listings WHERE source='telegram_mtproto' AND active=1) AS market_listings,
                 (SELECT COUNT(DISTINCT market_key) FROM listings
                    WHERE source='telegram_mtproto' AND active=1) AS variants,
-                (SELECT MAX(last_seen_at) FROM listings
-                   WHERE source='telegram_mtproto') AS last_market_sync
+                (SELECT value FROM settings WHERE key='last_market_sync') AS last_market_sync
             """)
             return await cur.fetchone()
 
