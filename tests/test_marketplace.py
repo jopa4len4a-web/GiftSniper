@@ -219,7 +219,11 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(await self.db.market_listing_by_id(999999))
 
         await self.db.deactivate(live_id)
-        self.assertIsNone(await self.db.market_listing_by_id(live_id))
+        # Keep the slug so a later Telegram lookup can confirm that it disappeared.
+        self.assertEqual(
+            (await self.db.market_listing_by_id(live_id))["slug"],
+            "gift-7",
+        )
 
     async def test_market_active_excludes_manual_rows(self):
         await self.db.add_listing(
