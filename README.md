@@ -63,6 +63,22 @@ If BotHost does not provide an interactive container console, the session setup 
 - `/threshold 10` — set minimum deviation percentage
 - `/status` — service statistics
 - `/history` — alert history
+- `/access` — list access grants (owner only)
+- `/access_public on` / `/access_public off` — enable or disable public access (owner only)
+- `/grant @username` — grant access to a Telegram username (owner only)
+- `/revoke @username` — revoke a username grant (owner only)
+
+## Access management
+
+By default, the bot is private: only `ADMIN_ID` can use it. The owner can:
+
+- Open access to everyone with `/access_public on`.
+- Close public access with `/access_public off`; individually granted users retain access.
+- Grant a specific username with `/grant @username`.
+- Revoke a grant with `/revoke @username`.
+- Review current access rules with `/access`.
+
+Username grants are checked against the Telegram username on each interaction. If a person changes their username, the owner must update the grant. Access-management commands remain owner-only even while public access is enabled. Access rules are stored in SQLite and survive container restarts.
 
 ## Data model
 
