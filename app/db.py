@@ -60,6 +60,19 @@ class Database:
                 username TEXT PRIMARY KEY COLLATE NOCASE,
                 granted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS account_link_tokens (
+                token TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_account_link_tokens_user
+              ON account_link_tokens(user_id);
+            CREATE TABLE IF NOT EXISTS linked_accounts (
+                user_id INTEGER PRIMARY KEY,
+                telegram_user_id INTEGER NOT NULL,
+                username TEXT,
+                linked_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
                         CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
