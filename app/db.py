@@ -413,10 +413,26 @@ class Database:
                        l.price,l.url,l.slug,l.active
                 FROM purchase_watchlist w
                 JOIN listings l ON l.id=w.listing_id
-                WHERE w.user_id=? AND w.status='watching'
+                WHERE w.user_id=? AND w.status IN ('watching','ready')
                 ORDER BY w.id DESC LIMIT ?
             """, (int(user_id), int(limit)))
             return await cur.fetchall()
+
+    async def mark_purchase_watch_ready(
+        self, user_id: int, watch_id: int, observed_price: float
+    ):
+        """Mark a target ready once, after a live Telegram price check."""
+        price = float(observed_price)
+        if price <= 0 or price != price or price == float("inf"):
+            return False
+        async with self.connect() as db:
+            cur = await db.execute("""
+                UPDATE purchase_watchlist
+                SET status='ready', updated_at=CURRENT_TIMESTAMP
+                WHERE id=? AND user_id=? AND status='watching' AND max_price>=?
+            """, (int(watch_id), int(user_id), price))
+            await db.commit()
+            return cur.rowcount == 1
 
     async def remove_purchase_watch(self, user_id: int, watch_id: int):
         async with self.connect() as db:
