@@ -34,6 +34,37 @@ class UserIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await self.db.history_for_user(1003)), 0)
 
 
+    async def test_legacy_simulation_data_is_purged_on_init(self):
+        async with self.db.connect() as conn:
+            await conn.execute("""
+                CREATE TABLE paper_purchases (
+                    id INTEGER PRIMARY KEY,
+                    user_id INTEGER NOT NULL
+                )
+            """)
+            await conn.execute(
+                "INSERT INTO paper_purchases(user_id) VALUES(1001)"
+            )
+            await conn.execute(
+                "INSERT INTO user_settings(user_id,key,value) VALUES(1001,'paper_balance','500')"
+            )
+            await conn.execute(
+                "INSERT INTO user_settings(user_id,key,value) VALUES(1001,'paper_auto','1')"
+            )
+            await conn.commit()
+
+        await self.db.init()
+
+        async with self.db.connect() as conn:
+            cur = await conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='paper_purchases'"
+            )
+            self.assertIsNone(await cur.fetchone())
+            cur = await conn.execute(
+                "SELECT COUNT(*) AS n FROM user_settings WHERE key IN ('paper_balance','paper_auto')"
+            )
+            self.assertEqual((await cur.fetchone())["n"], 0)
+
     async def test_monitor_preferences_survive_database_reopen(self):
         await self.db.set_monitor(1001, 1001, True)
         await self.db.set_monitor(1002, 2002, False)
