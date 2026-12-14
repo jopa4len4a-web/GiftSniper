@@ -3,6 +3,7 @@ from contextlib import suppress
 from pathlib import Path
 from datetime import datetime, timezone
 import json
+import os
 import secrets
 import time
 
@@ -364,7 +365,7 @@ async def account_status(message: Message):
     if not await allowed(message):
         return
     session_file = Path(config.tg_session_path + ".enc").exists()
-    bootstrap = bool(__import__("os").getenv("TG_SESSION_STRING"))
+    bootstrap = bool(os.getenv("TG_SESSION_STRING"))
     session = session_file or bootstrap
     linked = await db.linked_account(message.from_user.id)
     state = (
@@ -665,7 +666,7 @@ async def buttons(call: CallbackQuery, bot: Bot):
             ) if rows else "Каталог пуст. Сначала обнови Marketplace.")
         elif call.data == "account":
             session_file = Path(config.tg_session_path + ".enc").exists()
-            bootstrap = bool(__import__("os").getenv("TG_SESSION_STRING"))
+            bootstrap = bool(os.getenv("TG_SESSION_STRING"))
             state = (
                 "зашифрованная сессия найдена" if session_file
                 else "StringSession задана; ожидается первое подключение" if bootstrap
