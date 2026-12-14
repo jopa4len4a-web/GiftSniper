@@ -51,7 +51,16 @@ class Database:
                 variants_json TEXT NOT NULL DEFAULT '[]',
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
-            CREATE TABLE IF NOT EXISTS settings (
+            CREATE TABLE IF NOT EXISTS access_users (
+                user_id INTEGER PRIMARY KEY,
+                username TEXT,
+                granted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS access_usernames (
+                username TEXT PRIMARY KEY COLLATE NOCASE,
+                granted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+                        CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
@@ -85,6 +94,80 @@ class Database:
                 if name not in columns:
                     await db.execute(f"ALTER TABLE listings ADD COLUMN {name} {declaration}")
             await db.commit()
+
+
+    async def set_public_access(self, enabled: bool):
+        await self.set_setting("public_access", "1" if enabled else "0")
+
+    async def public_access_enabled(self) -> bool:
+        return (await self.get_setting("public_access", "0")) == "1"
+
+    async def grant_user(self, user_id: int, username: str | None = None):
+        async with self.connect() as db:
+            await db.execute("""
+              INSERT INTO access_users(user_id,username) VALUES(?,?)
+              ON CONFLICT(user_id) DO UPDATE SET username=excluded.username
+            """, (int(user_id), username.lstrip("@") if username else None))
+            if username:
+                await db.execute(
+                    "INSERT OR REPLACE INTO access_usernames(username) VALUES(?)",
+                    (username.lstrip("@"),)
+                )
+            await db.commit()
+
+    async def grant_username(self, username: str):
+        normalized = username.strip().lstrip("@").lower()
+        async with self.connect() as db:
+            await db.execute(
+                "INSERT OR REPLACE INTO access_usernames(username) VALUES(?)",
+                (normalized,)
+            )
+            await db.commit()
+
+    async def revoke_user(self, user_id: int):
+        async with self.connect() as db:
+            cur = await db.execute("DELETE FROM access_users WHERE user_id=?", (int(user_id),))
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def revoke_username(self, username: str):
+        normalized = username.strip().lstrip("@").lower()
+        async with self.connect() as db:
+            cur = await db.execute(
+                "DELETE FROM access_usernames WHERE username=?", (normalized,)
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def has_access(self, user_id: int, username: str | None = None) -> bool:
+        if await self.public_access_enabled():
+            return True
+        normalized = username.lstrip("@").lower() if username else ""
+        async with self.connect() as db:
+            cur = await db.execute(
+                "SELECT 1 FROM access_users WHERE user_id=?", (int(user_id),)
+            )
+            if await cur.fetchone():
+                return True
+            if normalized:
+                cur = await db.execute(
+                    "SELECT 1 FROM access_usernames WHERE username=?", (normalized,)
+                )
+                if await cur.fetchone():
+                    return True
+            return False
+
+    async def access_list(self):
+        async with self.connect() as db:
+            cur = await db.execute(
+                "SELECT user_id,username,granted_at FROM access_users ORDER BY granted_at DESC"
+            )
+            users = await cur.fetchall()
+            cur = await db.execute(
+                "SELECT username,granted_at FROM access_usernames ORDER BY granted_at DESC"
+            )
+            usernames = await cur.fetchall()
+            return users, usernames
 
     async def add_listing(self, model, background, symbol, price, url, source="manual"):
         async with self.connect() as db:
