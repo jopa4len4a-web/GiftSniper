@@ -196,7 +196,7 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(overview["market_listings"], 1)
 
 
-    async def test_market_listing_lookup_returns_only_active_telegram_rows(self):
+    async def test_market_listing_lookup_preserves_inactive_telegram_slug_for_recheck(self):
         await self.db.add_listing(
             "Manual Model", "Blue", "Star", 10, "https://example.com/manual"
         )
