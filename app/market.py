@@ -14,9 +14,11 @@ def group_key(row):
 
 def analyze(listings, threshold_percent):
     """
-    Compare each listing with the cheapest *other* listing in the exact same
-    gift type + model + background + symbol group. A lone listing cannot be
-    called a bargain because there is no independent comparison price.
+    Return the lowest observed price per exact variant and candidate listings
+    priced below every other active listing in that variant.
+
+    Sorting each group once keeps the comparison O(n log n), rather than
+    rebuilding an alternatives list for every row (O(n²) for large groups).
     """
     groups = defaultdict(list)
     for row in listings:
@@ -25,21 +27,24 @@ def analyze(listings, threshold_percent):
     floors = {}
     deals = []
     for key, rows in groups.items():
-        prices = sorted(float(row["price"]) for row in rows)
-        floors[key] = prices[0]
-        if len(rows) < 2:
+        ordered = sorted(rows, key=lambda row: (float(row["price"]), int(row["id"])))
+        floors[key] = float(ordered[0]["price"])
+        if len(ordered) < 2:
             continue
-        for row in rows:
-            alternatives = [
-                float(other["price"])
-                for other in rows
-                if other["id"] != row["id"]
-            ]
-            if not alternatives:
-                continue
-            reference = min(alternatives)
+
+        cheapest_id = int(ordered[0]["id"])
+        cheapest_other_for_first = float(ordered[1]["price"])
+        floor_price = float(ordered[0]["price"])
+
+        for row in ordered:
             price = float(row["price"])
-            discount = (reference - price) / reference * 100 if reference else 0
+            reference = (
+                cheapest_other_for_first
+                if int(row["id"]) == cheapest_id
+                else floor_price
+            )
+            discount = (reference - price) / reference * 100 if reference > 0 else 0
             if discount >= threshold_percent:
                 deals.append((row, reference, discount))
+
     return floors, deals
