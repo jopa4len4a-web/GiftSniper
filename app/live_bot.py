@@ -98,7 +98,10 @@ async def show_market(bot: Bot, chat_id: int):
 async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | None = None):
     result, count = await sync_market()
     rows = await db.all_active()
-    threshold = float(await db.get_setting("threshold", config.default_threshold))
+    recipient_id = int(user_id if user_id is not None else chat_id)
+    threshold = float(await db.get_user_setting(
+        recipient_id, "threshold", config.default_threshold
+    ))
     floors, deals = analyze(rows, threshold)
     await db.record_scan(len(rows), len(floors))
     lines = [
@@ -110,7 +113,6 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
         for (model, background, symbol), price in sorted(floors.items()):
             lines.append(f"• {model} / {background} / {symbol}: {price:g} Stars")
     alerts = []
-    recipient_id = int(user_id if user_id is not None else chat_id)
     for row, reference, discount in deals:
         await db.add_alert_once(row["id"], reference, discount)
         if await db.add_user_alert_once(recipient_id, row["id"], reference, discount):
@@ -383,8 +385,8 @@ async def threshold_cmd(message: Message):
     except ValueError:
         await message.answer("Порог должен быть числом от 0 до 90.")
         return
-    await db.set_setting("threshold", value)
-    await message.answer(f"Порог отклонения установлен: {value:g}%")
+    await db.set_user_setting(message.from_user.id, "threshold", value)
+    await message.answer(f"Твой порог отклонения установлен: {value:g}%")
 
 
 @dp.message(Command("status"))
@@ -409,7 +411,7 @@ async def status_cmd(message: Message):
 async def history_cmd(message: Message):
     if not await allowed(message):
         return
-    rows = await db.history(30)
+    rows = await db.history_for_user(message.from_user.id, 30)
     if not rows:
         await message.answer("История уведомлений пуста.")
         return
@@ -481,7 +483,7 @@ async def buttons(call: CallbackQuery, bot: Bot):
                     await task
             await bot.send_message(chat_id, "Твой мониторинг остановлен.")
         elif call.data == "history":
-            rows = await db.history(20)
+            rows = await db.history_for_user(call.from_user.id, 20)
             await send_long(bot, chat_id, "\n".join(
                 f"{r['model']} — {r['price']:g} Stars; -{r['discount_percent']:.1f}%"
                 for r in rows
