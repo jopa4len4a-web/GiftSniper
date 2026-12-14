@@ -34,6 +34,8 @@ def menu():
          InlineKeyboardButton(text="Остановить", callback_data="disable")],
         [InlineKeyboardButton(text="История", callback_data="history"),
          InlineKeyboardButton(text="Статистика", callback_data="stats")],
+        [InlineKeyboardButton(text="Очередь покупки", callback_data="queue"),
+         InlineKeyboardButton(text="Баланс", callback_data="balance")],
         [InlineKeyboardButton(text="Настройки", callback_data="settings")],
     ])
 
@@ -77,6 +79,24 @@ def price_check_keyboard(listing_id: int, shown_price: float):
             text="Проверить цену сейчас",
             callback_data=f"pricecheck:{int(listing_id)}:{float(shown_price):g}",
         )
+    ]])
+
+def deal_keyboard(listing_id: int, shown_price: float):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text="Поставить в очередь покупки",
+            callback_data=f"buyqueue:{int(listing_id)}:{float(shown_price):g}",
+        )],
+        [InlineKeyboardButton(
+            text="Проверить цену сейчас",
+            callback_data=f"pricecheck:{int(listing_id)}:{float(shown_price):g}",
+        )],
+    ])
+
+
+def manual_open_keyboard(url: str):
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(text="Открыть объявление в Telegram", url=url)
     ]])
 
 
@@ -167,7 +187,7 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
                 f"Цена снимка: {row['price']:g} Stars; "
                 f"ниже альтернативы на {discount:.1f}%\n{row['url']}\n\n"
                 "Перед тем как открывать объявление, проверь актуальную цену:",
-                reply_markup=price_check_keyboard(row["id"], row["price"]),
+                reply_markup=deal_keyboard(row["id"], row["price"]),
                 disable_web_page_preview=True,
             )
 
@@ -492,6 +512,48 @@ async def threshold_cmd(message: Message):
 
 
 
+@dp.message(Command("balance"))
+async def balance_cmd(message: Message):
+    if not await allowed(message):
+        return
+    balance = float(await db.get_user_setting(message.from_user.id, "paper_balance", 0))
+    rows = await db.paper_history(message.from_user.id, 1000)
+    await message.answer(
+        "БАЛАНС
+"
+        f"Виртуальные Stars: {balance:g}\n"
+        f"Симулированных сделок: {len(rows)}\n\n"
+        "Это тестовый баланс GiftSniper. Реальный баланс Telegram он не читает "
+        "и реальные Stars не отражает. Изменить: /paper_budget 1000."
+    )
+
+
+@dp.message(Command("queue"))
+async def purchase_queue_cmd(message: Message):
+    if not await allowed(message):
+        return
+    rows = await db.purchase_watchlist(message.from_user.id, 50)
+    if not rows:
+        await message.answer("Очередь покупки пуста. Добавляй лоты кнопкой «Поставить в очередь покупки».")
+        return
+    for row in rows:
+        state = "объявление активно в последнем снимке" if row["active"] else "нет в последнем снимке — нужна проверка"
+        text_value = (
+            f"{row['model']} / {row['background']} / {row['symbol']}\n"
+            f"Последняя цена снимка: {row['price']:g} Stars\n"
+            f"Твоя максимальная цена: {row['max_price']:g} Stars\n"
+            f"Статус: {state}\n{row['url']}"
+        )
+        keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+            InlineKeyboardButton(
+                text="Убрать из очереди",
+                callback_data=f"watchdel:{int(row['watch_id'])}",
+            ),
+            InlineKeyboardButton(text="Открыть", url=row["url"]),
+        ]])
+        await message.answer(text_value, reply_markup=keyboard, disable_web_page_preview=True)
+
+
 @dp.message(Command("paper"))
 async def paper_status_cmd(message: Message):
     if not await allowed(message):
@@ -596,6 +658,89 @@ async def history_cmd(message: Message):
     await send_long(message.bot, message.chat.id, "\n\n".join(lines))
 
 
+@dp.callback_query(F.data.startswith("buyqueue:"))
+async def add_to_purchase_queue(call: CallbackQuery):
+    if not admin(call.from_user.id) and not await db.has_access(
+        call.from_user.id, call.from_user.username
+    ):
+        await call.answer("Нет доступа", show_alert=True)
+        return
+    try:
+        _prefix, raw_id, raw_target = (call.data or "").split(":", 2)
+        listing_id = int(raw_id)
+        target_price = float(raw_target)
+        if listing_id <= 0 or not target_price > 0 or target_price == float("inf"):
+            raise ValueError
+    except (TypeError, ValueError):
+        await call.answer("Некорректные данные лота.", show_alert=True)
+        return
+
+    listing = await db.market_listing_by_id(listing_id)
+    if listing is None or not listing["slug"]:
+        await call.answer("Объявление не найдено.", show_alert=True)
+        return
+
+    await call.answer("Перепроверяю цену в Telegram…")
+    try:
+        verifier = TelegramMarketplace()
+        async with market_api_lock:
+            current_price = await verifier.fetch_current_listing_price(listing["slug"])
+    except Exception as exc:
+        await call.message.answer(
+            "Не удалось получить актуальную цену. В очередь не добавлено. "
+            f"Ошибка: {type(exc).__name__}."
+        )
+        return
+
+    if current_price is None:
+        await call.message.answer(
+            "Объявление больше не доступно в Telegram. В очередь не добавлено."
+        )
+        return
+
+    if not await db.add_purchase_watch(call.from_user.id, listing_id, target_price):
+        await call.message.answer("Не удалось сохранить лот: он не относится к Marketplace Telegram.")
+        return
+
+    if current_price <= target_price:
+        status = (
+            f"Сейчас {current_price:g} Stars — не выше твоего лимита "
+            f"{target_price:g} Stars."
+        )
+    else:
+        status = (
+            f"Сейчас {current_price:g} Stars, это выше лимита "
+            f"{target_price:g} Stars. Лот останется в очереди как ценовая цель."
+        )
+    await call.message.answer(
+        "ДОБАВЛЕНО В ОЧЕРЕДЬ ПОКУПКИ\n"
+        f"{listing['model']} / {listing['background']} / {listing['symbol']}\n"
+        f"{status}\n\n"
+        "Цена проверена через Telegram. GiftSniper не списывает Stars и не "
+        "покупает подарок автоматически — открой объявление и подтверди покупку сам.",
+        reply_markup=manual_open_keyboard(listing["url"]),
+        disable_web_page_preview=True,
+    )
+
+
+@dp.callback_query(F.data.startswith("watchdel:"))
+async def remove_purchase_watch(call: CallbackQuery):
+    if not admin(call.from_user.id) and not await db.has_access(
+        call.from_user.id, call.from_user.username
+    ):
+        await call.answer("Нет доступа", show_alert=True)
+        return
+    try:
+        watch_id = int((call.data or "").split(":", 1)[1])
+    except (TypeError, ValueError):
+        await call.answer("Некорректный ID.", show_alert=True)
+        return
+    removed = await db.remove_purchase_watch(call.from_user.id, watch_id)
+    await call.answer("Удалено из очереди." if removed else "Запись не найдена.", show_alert=True)
+    if removed and call.message:
+        await call.message.edit_reply_markup(reply_markup=None)
+
+
 @dp.callback_query(F.data.startswith("pricecheck:"))
 async def pricecheck_listing(call: CallbackQuery):
     if not admin(call.from_user.id) and not await db.has_access(
@@ -660,7 +805,7 @@ async def pricecheck_listing(call: CallbackQuery):
 
 @dp.callback_query(F.data.in_({
     "market", "floor", "catalog", "account", "enable", "disable",
-    "history", "stats", "settings", "threshold_10", "threshold_15",
+    "history", "stats", "settings", "balance", "queue", "threshold_10", "threshold_15",
     "threshold_20", "paper_on", "paper_off", "home",
     "consent_link_yes", "consent_link_no"
 }))
@@ -721,6 +866,38 @@ async def buttons(call: CallbackQuery, bot: Bot):
             )
         elif call.data == "home":
             await bot.send_message(chat_id, "Главное меню GiftSniper:", reply_markup=menu())
+        elif call.data == "balance":
+            balance = float(await db.get_user_setting(call.from_user.id, "paper_balance", 0))
+            paper_rows = await db.paper_history(call.from_user.id, 1000)
+            await bot.send_message(
+                chat_id,
+                "БАЛАНС\n"
+                f"Виртуальные Stars: {balance:g}\n"
+                f"Симулированных сделок: {len(paper_rows)}\n\n"
+                "Это тестовый баланс, не реальный баланс Telegram. "
+                "Реальные Stars не списываются."
+            )
+        elif call.data == "queue":
+            rows = await db.purchase_watchlist(call.from_user.id, 50)
+            if not rows:
+                await bot.send_message(chat_id, "Очередь покупки пуста.")
+            else:
+                for row in rows:
+                    keyboard = InlineKeyboardMarkup(inline_keyboard=[[
+                        InlineKeyboardButton(
+                            text="Убрать из очереди",
+                            callback_data=f"watchdel:{int(row['watch_id'])}",
+                        ),
+                        InlineKeyboardButton(text="Открыть", url=row["url"]),
+                    ]])
+                    await bot.send_message(
+                        chat_id,
+                        f"{row['model']} / {row['background']} / {row['symbol']}\n"
+                        f"Лимит: {row['max_price']:g} Stars; последняя цена снимка: "
+                        f"{row['price']:g} Stars\n{row['url']}",
+                        reply_markup=keyboard,
+                        disable_web_page_preview=True,
+                    )
         elif call.data in {"threshold_10", "threshold_15", "threshold_20"}:
             value = float(call.data.split("_")[1])
             await db.set_user_setting(call.from_user.id, "threshold", value)
