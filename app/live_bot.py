@@ -34,8 +34,7 @@ def menu():
          InlineKeyboardButton(text="Остановить", callback_data="disable")],
         [InlineKeyboardButton(text="История", callback_data="history"),
          InlineKeyboardButton(text="Статистика", callback_data="stats")],
-        [InlineKeyboardButton(text="Очередь покупки", callback_data="queue"),
-         InlineKeyboardButton(text="Баланс", callback_data="balance")],
+        [InlineKeyboardButton(text="Очередь покупки", callback_data="queue")],
         [InlineKeyboardButton(text="Настройки", callback_data="settings")],
     ])
 
@@ -553,14 +552,9 @@ async def threshold_cmd(message: Message):
 async def balance_cmd(message: Message):
     if not await allowed(message):
         return
-    balance = float(await db.get_user_setting(message.from_user.id, "paper_balance", 0))
-    rows = await db.paper_history(message.from_user.id, 1000)
     await message.answer(
-        "БАЛАНС\n"
-        f"Виртуальные Stars: {balance:g}\n"
-        f"Симулированных сделок: {len(rows)}\n\n"
-        "Это тестовый баланс GiftSniper. Реальный баланс Telegram он не читает "
-        "и реальные Stars не отражает. Изменить: /paper_budget 1000."
+        "Баланс личных Telegram Stars нельзя получить через обычный Bot API. "
+        "GiftSniper не показывает выдуманные цифры. Проверь реальный баланс в приложении Telegram."
     )
 
 
@@ -589,76 +583,6 @@ async def purchase_queue_cmd(message: Message):
             InlineKeyboardButton(text="Открыть", url=row["url"]),
         ]])
         await message.answer(text_value, reply_markup=keyboard, disable_web_page_preview=True)
-
-
-@dp.message(Command("paper"))
-async def paper_status_cmd(message: Message):
-    if not await allowed(message):
-        return
-    balance = float(await db.get_user_setting(message.from_user.id, "paper_balance", 0))
-    enabled = await db.get_user_setting(message.from_user.id, "paper_auto", "0") == "1"
-    rows = await db.paper_history(message.from_user.id, 1000)
-    await message.answer(
-        "Виртуальный режим: " + ("включён" if enabled else "выключен") + "\n"
-        f"Виртуальный баланс: {balance:g} Stars\n"
-        f"Симулированных сделок: {len(rows)}\n"
-        "Реальные Stars не списываются."
-    )
-
-
-@dp.message(Command("paper_budget"))
-async def paper_budget_cmd(message: Message):
-    if not await allowed(message):
-        return
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) != 2:
-        await message.answer("Формат: /paper_budget 1000 — виртуальный баланс в Stars.")
-        return
-    try:
-        value = float(parts[1].replace(",", "."))
-        if not 0 <= value <= 1_000_000_000:
-            raise ValueError
-    except ValueError:
-        await message.answer("Укажи виртуальный баланс от 0 до 1 000 000 000 Stars.")
-        return
-    await db.set_user_setting(message.from_user.id, "paper_balance", value)
-    await message.answer(f"Виртуальный баланс установлен: {value:g} Stars. Реальные средства не затрагиваются.")
-
-
-@dp.message(Command("paper_auto"))
-async def paper_auto_cmd(message: Message):
-    if not await allowed(message):
-        return
-    parts = (message.text or "").split(maxsplit=1)
-    if len(parts) != 2 or parts[1].lower() not in {"on", "off"}:
-        enabled = await db.get_user_setting(message.from_user.id, "paper_auto", "0") == "1"
-        await message.answer(
-            f"Автосимуляция: {'включена' if enabled else 'выключена'}\n"
-            "Использование: /paper_auto on или /paper_auto off"
-        )
-        return
-    enabled = parts[1].lower() == "on"
-    await db.set_user_setting(message.from_user.id, "paper_auto", "1" if enabled else "0")
-    await message.answer(
-        "Автосимуляция включена. Сделки будут записываться только в виртуальный журнал."
-        if enabled else "Автосимуляция выключена."
-    )
-
-
-@dp.message(Command("paper_history"))
-async def paper_history_cmd(message: Message):
-    if not await allowed(message):
-        return
-    rows = await db.paper_history(message.from_user.id, 30)
-    if not rows:
-        await message.answer("Виртуальных сделок пока нет.")
-        return
-    lines = [
-        f"{r['model']} / {r['background']} / {r['symbol']} — "
-        f"{r['price']:g} виртуальных Stars; скидка {r['discount_percent']:.1f}%\n{r['url']}"
-        for r in rows
-    ]
-    await send_long(message.bot, message.chat.id, "Виртуальная история:\n" + "\n\n".join(lines))
 
 
 @dp.message(Command("status"))
@@ -851,8 +775,8 @@ async def pricecheck_listing(call: CallbackQuery):
 
 @dp.callback_query(F.data.in_({
     "market", "floor", "catalog", "account", "enable", "disable",
-    "history", "stats", "settings", "balance", "queue", "threshold_10", "threshold_15",
-    "threshold_20", "paper_on", "paper_off", "home",
+    "history", "stats", "settings", "queue", "threshold_10", "threshold_15",
+    "threshold_20", "home",
     "consent_link_yes", "consent_link_no"
 }))
 async def buttons(call: CallbackQuery, bot: Bot):
@@ -883,46 +807,21 @@ async def buttons(call: CallbackQuery, bot: Bot):
             threshold = await db.get_user_setting(
                 call.from_user.id, "threshold", config.default_threshold
             )
-            paper_auto = await db.get_user_setting(
-                call.from_user.id, "paper_auto", "0"
-            ) == "1"
-            paper_balance = await db.get_user_setting(
-                call.from_user.id, "paper_balance", "0"
-            )
             await bot.send_message(
                 chat_id,
                 "Твои настройки\n"
-                f"Порог отклонения: {float(threshold):g}%\n"
-                f"Автосимуляция: {'включена' if paper_auto else 'выключена'}\n"
-                f"Виртуальный баланс: {float(paper_balance):g} Stars\n\n"
-                "Баланс меняется командой /paper_budget 1000. "
-                "Это виртуальные Stars, реальные средства не затрагиваются.",
+                f"Порог отклонения: {float(threshold):g}%",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                     [
                         InlineKeyboardButton(text="Порог 10%", callback_data="threshold_10"),
                         InlineKeyboardButton(text="Порог 15%", callback_data="threshold_15"),
                         InlineKeyboardButton(text="Порог 20%", callback_data="threshold_20"),
                     ],
-                    [
-                        InlineKeyboardButton(text="Включить автосимуляцию", callback_data="paper_on"),
-                        InlineKeyboardButton(text="Выключить", callback_data="paper_off"),
-                    ],
                     [InlineKeyboardButton(text="Назад", callback_data="home")],
                 ]),
             )
         elif call.data == "home":
             await bot.send_message(chat_id, "Главное меню GiftSniper:", reply_markup=menu())
-        elif call.data == "balance":
-            balance = float(await db.get_user_setting(call.from_user.id, "paper_balance", 0))
-            paper_rows = await db.paper_history(call.from_user.id, 1000)
-            await bot.send_message(
-                chat_id,
-                "БАЛАНС\n"
-                f"Виртуальные Stars: {balance:g}\n"
-                f"Симулированных сделок: {len(paper_rows)}\n\n"
-                "Это тестовый баланс, не реальный баланс Telegram. "
-                "Реальные Stars не списываются."
-            )
         elif call.data == "queue":
             rows = await db.purchase_watchlist(call.from_user.id, 50)
             if not rows:
@@ -950,16 +849,6 @@ async def buttons(call: CallbackQuery, bot: Bot):
             value = float(call.data.split("_")[1])
             await db.set_user_setting(call.from_user.id, "threshold", value)
             await bot.send_message(chat_id, f"Твой порог установлен: {value:g}%.")
-        elif call.data in {"paper_on", "paper_off"}:
-            enabled = call.data == "paper_on"
-            await db.set_user_setting(
-                call.from_user.id, "paper_auto", "1" if enabled else "0"
-            )
-            await bot.send_message(
-                chat_id,
-                "Автосимуляция включена. Реальные Stars не списываются."
-                if enabled else "Автосимуляция выключена.",
-            )
         elif call.data == "market":
             await show_market(bot, chat_id)
         elif call.data == "floor":
