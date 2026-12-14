@@ -13,6 +13,7 @@ services:
       TG_API_ID: ${TG_API_ID:-0}
       TG_API_HASH: ${TG_API_HASH:-}
       TG_SESSION_PATH: ${TG_SESSION_PATH:-/app/data/telegram_userbot}
+      TG_SESSION_ENCRYPTION_KEY: ${TG_SESSION_ENCRYPTION_KEY:-}
       TG_2FA_PASSWORD: ${TG_2FA_PASSWORD:-}
     volumes:
       - ./data:/app/data
