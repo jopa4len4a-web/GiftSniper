@@ -83,6 +83,25 @@ class Database:
                 value TEXT NOT NULL,
                 PRIMARY KEY(user_id, key)
             );
+            CREATE TABLE IF NOT EXISTS user_monitors (
+                user_id INTEGER PRIMARY KEY,
+                chat_id INTEGER NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE TABLE IF NOT EXISTS paper_purchases (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                listing_id INTEGER NOT NULL,
+                price REAL NOT NULL,
+                reference_price REAL NOT NULL,
+                discount_percent REAL NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, listing_id),
+                FOREIGN KEY(listing_id) REFERENCES listings(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_paper_user
+              ON paper_purchases(user_id, id DESC);
             CREATE TABLE IF NOT EXISTS alerts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 listing_id INTEGER NOT NULL,
@@ -294,6 +313,71 @@ class Database:
             )
             await db.commit()
             return cur.rowcount > 0
+
+
+    async def set_monitor(self, user_id, chat_id, enabled=True):
+        async with self.connect() as db:
+            await db.execute("""
+                INSERT INTO user_monitors(user_id,chat_id,enabled)
+                VALUES(?,?,?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                  chat_id=excluded.chat_id, enabled=excluded.enabled,
+                  updated_at=CURRENT_TIMESTAMP
+            """, (int(user_id), int(chat_id), 1 if enabled else 0))
+            await db.commit()
+
+    async def enabled_monitors(self):
+        async with self.connect() as db:
+            cur = await db.execute(
+                "SELECT user_id,chat_id FROM user_monitors WHERE enabled=1"
+            )
+            return await cur.fetchall()
+
+    async def simulate_paper_purchase(self, user_id, listing_id, price, reference, discount):
+        """Atomically debit a virtual-only balance; never contacts Telegram payments."""
+        async with self.connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            cur = await db.execute(
+                "SELECT value FROM user_settings WHERE user_id=? AND key='paper_auto'",
+                (int(user_id),)
+            )
+            auto = await cur.fetchone()
+            cur = await db.execute(
+                "SELECT value FROM user_settings WHERE user_id=? AND key='paper_balance'",
+                (int(user_id),)
+            )
+            balance_row = await cur.fetchone()
+            balance = float(balance_row["value"]) if balance_row else 0.0
+            cost = float(price)
+            if not auto or auto["value"] != "1" or cost <= 0 or balance < cost:
+                await db.rollback()
+                return None
+            cur = await db.execute("""
+                INSERT OR IGNORE INTO paper_purchases(
+                    user_id,listing_id,price,reference_price,discount_percent
+                ) VALUES(?,?,?,?,?)
+            """, (int(user_id), int(listing_id), cost, float(reference), float(discount)))
+            if cur.rowcount != 1:
+                await db.rollback()
+                return None
+            remaining = balance - cost
+            await db.execute("""
+                INSERT INTO user_settings(user_id,key,value) VALUES(?,'paper_balance',?)
+                ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value
+            """, (int(user_id), str(remaining)))
+            await db.commit()
+            return {"price": cost, "balance": remaining}
+
+    async def paper_history(self, user_id, limit=20):
+        async with self.connect() as db:
+            cur = await db.execute("""
+                SELECT p.*,l.model,l.background,l.symbol,l.url
+                FROM paper_purchases p
+                JOIN listings l ON l.id=p.listing_id
+                WHERE p.user_id=?
+                ORDER BY p.id DESC LIMIT ?
+            """, (int(user_id), int(limit)))
+            return await cur.fetchall()
 
     async def set_user_setting(self, user_id, key, value):
         async with self.connect() as db:
