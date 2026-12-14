@@ -4,12 +4,26 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+def _int_env(name: str, default: int) -> int:
+    raw = (os.getenv(name) or str(default)).strip()
+    try:
+        return int(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} должен быть целым числом, получено: {raw!r}") from exc
+
+def _float_env(name: str, default: float) -> float:
+    raw = (os.getenv(name) or str(default)).strip().replace(",", ".")
+    try:
+        return float(raw)
+    except ValueError as exc:
+        raise RuntimeError(f"{name} должен быть числом, получено: {raw!r}") from exc
+
 @dataclass(frozen=True)
 class Config:
-    bot_token: str = os.getenv("BOT_TOKEN", "")
-    admin_id: int = int(os.getenv("ADMIN_ID", "0"))
-    db_path: str = os.getenv("DB_PATH", "data/giftsniper.db")
-    default_threshold: float = float(os.getenv("DEFAULT_THRESHOLD_PERCENT", "10"))
-    scan_interval: int = int(os.getenv("SCAN_INTERVAL_SECONDS", "60"))
+    bot_token: str = (os.getenv("BOT_TOKEN") or "").strip()
+    admin_id: int = _int_env("ADMIN_ID", 0)
+    db_path: str = (os.getenv("DB_PATH") or "data/giftsniper.db").strip()
+    default_threshold: float = _float_env("DEFAULT_THRESHOLD_PERCENT", 10)
+    scan_interval: int = _int_env("SCAN_INTERVAL_SECONDS", 60)
 
 config = Config()
