@@ -52,6 +52,7 @@ For live Marketplace access:
 - `TG_API_ID`
 - `TG_API_HASH`
 - `TG_SESSION_PATH=/app/data/telegram_userbot`
+- `TG_SESSION_ENCRYPTION_KEY` — отдельный секрет: 64 hex-символа (32 байта), хранить только в защищённых переменных BotHost отдельно от `/app/data`.
 
 Optional:
 - `DB_PATH=/app/data/giftsniper.db`
@@ -65,7 +66,7 @@ The optional `/link` flow only verifies that a Telegram account belongs to the r
 
 ### First-time setup on BotHost (no interactive terminal input required)
 
-1. Set `BOT_TOKEN`, `ADMIN_ID`, `TG_API_ID` and `TG_API_HASH` in BotHost project settings.
+1. Set `BOT_TOKEN`, `ADMIN_ID`, `TG_API_ID`, `TG_API_HASH` and a private 64-character hex `TG_SESSION_ENCRYPTION_KEY` in BotHost project settings.
 2. Ensure `/app/data` is mounted to persistent storage. The default compose file maps it to `./data`.
 3. Rebuild the Docker image and start the container so the new `qrcode` dependency is installed.
 4. Open the container console and run exactly once:
@@ -74,7 +75,7 @@ The optional `/link` flow only verifies that a Telegram account belongs to the r
 
 5. The console prints an ASCII QR code. On a second device, open the official Telegram app → Settings → Devices → Link Desktop Device, then scan the QR code shown in the BotHost console. Do not send or publish the QR code; it is a one-time login credential.
 6. If Telegram asks for the account's 2-Step Verification password, temporarily add `TG_2FA_PASSWORD` in BotHost's protected environment settings, restart the one-time setup command, and remove that variable immediately after successful authorization. Do not paste the password into chat, source code, shell command history, or GitHub.
-7. Confirm that the console reports the account is connected. The session is stored under `TG_SESSION_PATH` inside persistent `/app/data`.
+7. Confirm that the console reports the account is connected. The session is stored as AES-256-GCM encrypted data at `TG_SESSION_PATH.enc` inside persistent `/app/data`. Keep `TG_SESSION_ENCRYPTION_KEY` separate from the data volume. Losing the key makes the encrypted session unrecoverable.
 8. Restart the main bot container. It should reuse the authorized session; do not run account setup on every restart.
 
 If the QR expires, run the setup command again to generate a fresh one. If the session is already authorized, the command only reports the connected account and exits.
