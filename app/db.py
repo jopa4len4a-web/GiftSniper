@@ -60,6 +60,13 @@ class Database:
                 username TEXT PRIMARY KEY COLLATE NOCASE,
                 granted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
+            CREATE TABLE IF NOT EXISTS user_consents (
+                user_id INTEGER NOT NULL,
+                scope TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                accepted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(user_id, scope, version)
+            );
             CREATE TABLE IF NOT EXISTS account_link_tokens (
                 token TEXT PRIMARY KEY,
                 user_id INTEGER NOT NULL,
@@ -477,6 +484,22 @@ class Database:
                 "INSERT INTO scan_runs(listings_count,groups_count) VALUES(?,?)",
                 (listings_count, groups_count)
             )
+            await db.commit()
+
+    async def has_user_consent(self, user_id: int, scope: str, version: int = 1) -> bool:
+        async with self.connect() as db:
+            cur = await db.execute(
+                "SELECT 1 FROM user_consents WHERE user_id=? AND scope=? AND version=?",
+                (int(user_id), str(scope), int(version)),
+            )
+            return await cur.fetchone() is not None
+
+    async def record_user_consent(self, user_id: int, scope: str, version: int = 1):
+        async with self.connect() as db:
+            await db.execute("""
+                INSERT OR IGNORE INTO user_consents(user_id,scope,version)
+                VALUES(?,?,?)
+            """, (int(user_id), str(scope), int(version)))
             await db.commit()
 
     async def create_account_link_token(self, user_id: int, token: str, expires_at: int):
