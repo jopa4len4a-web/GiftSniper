@@ -75,7 +75,11 @@ def _stars_price(gift) -> float | None:
     if value is None:
         return None
     nanos = getattr(amount, "nanos", 0) or 0
-    return float(value) + float(nanos) / 1_000_000_000
+    try:
+        price = float(value) + float(nanos) / 1_000_000_000
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return price if math.isfinite(price) and price > 0 else None
 
 
 def _gift_title(gift) -> str:
