@@ -108,7 +108,7 @@ async def show_market(bot: Bot, chat_id: int):
 async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | None = None, force_refresh=True):
     result, count = await sync_market(force=force_refresh)
     overview = await db.market_overview()
-    rows = await db.all_active()
+    rows = await db.market_active()
     recipient_id = int(user_id if user_id is not None else chat_id)
     threshold = float(await db.get_user_setting(
         recipient_id, "threshold", config.default_threshold
@@ -373,7 +373,7 @@ async def scan_cmd(message: Message, bot: Bot):
 async def floor_cmd(message: Message):
     if not await allowed(message):
         return
-    floors, _ = analyze(await db.all_active(), 0)
+    floors, _ = analyze(await db.market_active(), 0)
     if not floors:
         await message.answer("Нет данных. Выполни /market после подключения аккаунта.")
         return
@@ -385,7 +385,7 @@ async def floor_cmd(message: Message):
 async def catalog_cmd(message: Message):
     if not await allowed(message):
         return
-    rows = await db.gift_type_list(100)
+    rows = await db.gift_type_list(5000)
     if not rows:
         await message.answer("Каталог пуст. Выполни /market после подключения аккаунта.")
         return
