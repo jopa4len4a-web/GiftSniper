@@ -37,7 +37,6 @@ Optional:
 - `DB_PATH=/app/data/giftsniper.db`
 - `DEFAULT_THRESHOLD_PERCENT=10`
 - `MARKET_SYNC_INTERVAL_SECONDS=300`
-- `MARKET_SYNC_INTERVAL_SECONDS=300`
 
 ## Account linking
 
