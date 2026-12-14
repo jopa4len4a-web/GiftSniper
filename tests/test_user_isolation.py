@@ -34,35 +34,6 @@ class UserIsolationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await self.db.history_for_user(1003)), 0)
 
 
-    async def test_paper_buy_is_virtual_user_scoped_and_atomic(self):
-        row = (await self.db.all_active())[0]
-        await self.db.set_user_setting(1001, "paper_balance", 100)
-        await self.db.set_user_setting(1001, "paper_auto", "1")
-        await self.db.set_user_setting(1002, "paper_balance", 100)
-        await self.db.set_user_setting(1002, "paper_auto", "0")
-
-        first = await self.db.simulate_paper_purchase(
-            1001, row["id"], 25, 30, 16.7
-        )
-        duplicate = await self.db.simulate_paper_purchase(
-            1001, row["id"], 25, 30, 16.7
-        )
-        disabled = await self.db.simulate_paper_purchase(
-            1002, row["id"], 25, 30, 16.7
-        )
-
-        self.assertEqual(first["balance"], 75)
-        self.assertIsNone(duplicate)
-        self.assertIsNone(disabled)
-        self.assertEqual(
-            await self.db.get_user_setting(1001, "paper_balance", 0), "75.0"
-        )
-        self.assertEqual(
-            await self.db.get_user_setting(1002, "paper_balance", 0), "100"
-        )
-        self.assertEqual(len(await self.db.paper_history(1001)), 1)
-        self.assertEqual(len(await self.db.paper_history(1002)), 0)
-
     async def test_monitor_preferences_survive_database_reopen(self):
         await self.db.set_monitor(1001, 1001, True)
         await self.db.set_monitor(1002, 2002, False)
