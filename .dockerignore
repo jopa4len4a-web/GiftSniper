@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+!.env.example
+data/
+*.session
+*.session-journal
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
