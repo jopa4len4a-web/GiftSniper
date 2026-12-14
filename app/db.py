@@ -313,7 +313,7 @@ class Database:
             return await cur.fetchall()
 
     async def market_listing_by_id(self, listing_id):
-        """Return one active Telegram Marketplace listing by its local ID."""
+        """Return a stored Telegram Marketplace listing by its local ID, even if inactive."""
         async with self.connect() as db:
             cur = await db.execute(
                 "SELECT * FROM listings WHERE id=? AND source='telegram_mtproto'",
