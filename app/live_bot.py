@@ -1,0 +1,335 @@
+import asyncio
+from contextlib import suppress
+from pathlib import Path
+import json
+
+from aiogram import Bot, Dispatcher, F
+from aiogram.filters import Command, CommandStart
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
+
+from app.config import config
+from app.db import Database
+from app.market import analyze
+from app.marketplace import TelegramMarketplace
+
+db = Database(config.db_path)
+dp = Dispatcher()
+monitor_enabled = False
+monitor_task = None
+
+
+def menu():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Marketplace: обновить", callback_data="market"),
+         InlineKeyboardButton(text="Floor", callback_data="floor")],
+        [InlineKeyboardButton(text="Каталог подарков", callback_data="catalog"),
+         InlineKeyboardButton(text="Аккаунт", callback_data="account")],
+        [InlineKeyboardButton(text="Запустить мониторинг", callback_data="enable"),
+         InlineKeyboardButton(text="Остановить", callback_data="disable")],
+        [InlineKeyboardButton(text="История", callback_data="history"),
+         InlineKeyboardButton(text="Статистика", callback_data="stats")],
+    ])
+
+
+def admin(user_id: int) -> bool:
+    return bool(config.admin_id) and user_id == config.admin_id
+
+
+async def allowed(message: Message) -> bool:
+    if not message.from_user or not admin(message.from_user.id):
+        await message.answer("Нет доступа.")
+        return False
+    return True
+
+
+async def send_long(bot: Bot, chat_id: int, value: str):
+    part = ""
+    for line in value.splitlines():
+        if len(part) + len(line) + 1 > 3900:
+            await bot.send_message(chat_id, part, disable_web_page_preview=True)
+            part = ""
+        part += line + "\n"
+    if part.strip():
+        await bot.send_message(chat_id, part, disable_web_page_preview=True)
+
+
+async def sync_market():
+    collector = TelegramMarketplace()
+    result = await collector.collect()
+    count = await db.sync_market_snapshot(result.catalog, result.listings)
+    return result, count
+
+
+async def show_market(bot: Bot, chat_id: int):
+    result, count = await sync_market()
+    overview = await db.market_overview()
+    await send_long(
+        bot, chat_id,
+        "Marketplace обновлён из Telegram MTProto.\n"
+        f"Типов подарков в каталоге: {overview['gift_types']}\n"
+        f"Активных объявлений: {count}\n"
+        f"Получено страниц: {result.pages}\n"
+        "Режим: только чтение; платежи и покупки отключены."
+    )
+
+
+async def scan_and_report(bot: Bot, chat_id: int, quiet=False):
+    result, count = await sync_market()
+    rows = await db.all_active()
+    threshold = float(await db.get_setting("threshold", config.default_threshold))
+    floors, deals = analyze(rows, threshold)
+    await db.record_scan(len(rows), len(floors))
+    lines = [
+        f"Marketplace: {count} активных объявлений, {result.gift_types} типов подарков.",
+        f"Floor-групп: {len(floors)}.",
+    ]
+    if floors:
+        lines.append("\nFloor (модель / фон / символ):")
+        for (model, background, symbol), price in sorted(floors.items()):
+            lines.append(f"• {model} / {background} / {symbol}: {price:g} Stars")
+    alerts = []
+    for row, reference, discount in deals:
+        if await db.add_alert_once(row["id"], reference, discount):
+            alerts.append(
+                f"{row['model']} / {row['background']} / {row['symbol']}\n"
+                f"{row['price']:g} Stars; ниже альтернативы на {discount:.1f}%\n{row['url']}"
+            )
+    if alerts:
+        lines.append("\nНовые отклонения:\n" + "\n\n".join(alerts))
+    elif not quiet:
+        lines.append("\nНовых ценовых отклонений нет.")
+    if not quiet:
+        await send_long(bot, chat_id, "\n".join(lines))
+    elif alerts:
+        await send_long(bot, chat_id, "GiftSniper — новые отклонения:\n\n" + "\n\n".join(alerts))
+
+
+async def monitor(bot: Bot, chat_id: int):
+    global monitor_enabled
+    while monitor_enabled:
+        try:
+            await scan_and_report(bot, chat_id, quiet=True)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            with suppress(Exception):
+                await bot.send_message(chat_id, f"Marketplace sync error: {type(exc).__name__}: {exc}")
+        await asyncio.sleep(max(60, config.market_interval))
+
+
+@dp.message(CommandStart())
+async def start(message: Message):
+    if not await allowed(message):
+        return
+    overview = await db.market_overview()
+    await message.answer(
+        "GiftSniper\n\n"
+        "Автоматический сбор всех типов подарков, доступных через Telegram MTProto, "
+        "и всех доступных страниц объявлений resale.\n"
+        f"Каталог: {overview['gift_types']} типов\n"
+        f"Объявления: {overview['market_listings']}\n\n"
+        "Сначала подключи собственный аккаунт через локальную консоль.",
+        reply_markup=menu(),
+    )
+
+
+@dp.message(Command("account"))
+async def account_status(message: Message):
+    if not await allowed(message):
+        return
+    session_file = Path(config.tg_session_path + ".session")
+    configured = bool(config.tg_api_id and config.tg_api_hash)
+    await message.answer(
+        f"API credentials: {'заданы' if configured else 'не заданы'}\n"
+        f"Файл сессии: {'найден' if session_file.exists() else 'не найден'}\n"
+        "Локальное подключение: python -m app.account_setup\n"
+        "Код и пароль вводятся только в консоли. Не отправляй файл .session никому."
+    )
+
+
+@dp.message(Command("market"))
+async def market_cmd(message: Message, bot: Bot):
+    if not await allowed(message):
+        return
+    await message.answer("Загружаю каталог и все страницы объявлений...")
+    try:
+        await show_market(bot, message.chat.id)
+    except Exception as exc:
+        await message.answer(f"Сбор не выполнен: {type(exc).__name__}: {exc}")
+
+
+@dp.message(Command("scan"))
+async def scan_cmd(message: Message, bot: Bot):
+    if not await allowed(message):
+        return
+    await message.answer("Обновляю Marketplace и пересчитываю Floor...")
+    try:
+        await scan_and_report(bot, message.chat.id)
+    except Exception as exc:
+        await message.answer(f"Сканирование не выполнено: {type(exc).__name__}: {exc}")
+
+
+@dp.message(Command("floor"))
+async def floor_cmd(message: Message):
+    if not await allowed(message):
+        return
+    floors, _ = analyze(await db.all_active(), 0)
+    if not floors:
+        await message.answer("Нет данных. Выполни /market после подключения аккаунта.")
+        return
+    lines = [f"{m} / {b} / {s}: {p:g} Stars" for (m, b, s), p in sorted(floors.items())]
+    await send_long(message.bot, message.chat.id, "Floor:\n" + "\n".join(lines))
+
+
+@dp.message(Command("catalog"))
+async def catalog_cmd(message: Message):
+    if not await allowed(message):
+        return
+    rows = await db.gift_type_list(100)
+    if not rows:
+        await message.answer("Каталог пуст. Выполни /market после подключения аккаунта.")
+        return
+    lines = ["Каталог подарков:"]
+    for row in rows:
+        variants = json.loads(row["variants_json"])
+        lines.append(
+            f"• {row['title']} (ID {row['gift_id']}) — resale: {row['resale_count']}; "
+            f"зафиксировано вариантов: {len(variants)}"
+        )
+    await send_long(message.bot, message.chat.id, "\n".join(lines))
+
+
+@dp.message(Command("threshold"))
+async def threshold_cmd(message: Message):
+    if not await allowed(message):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2:
+        await message.answer("Формат: /threshold 10")
+        return
+    try:
+        value = float(parts[1].replace(",", "."))
+        if not 0 <= value <= 90:
+            raise ValueError
+    except ValueError:
+        await message.answer("Порог должен быть числом от 0 до 90.")
+        return
+    await db.set_setting("threshold", value)
+    await message.answer(f"Порог отклонения установлен: {value:g}%")
+
+
+@dp.message(Command("status"))
+async def status_cmd(message: Message):
+    if not await allowed(message):
+        return
+    stats = await db.stats()
+    market = await db.market_overview()
+    session = Path(config.tg_session_path + ".session").exists()
+    await message.answer(
+        f"Мониторинг: {'включён' if monitor_enabled else 'выключен'}\n"
+        f"Telegram session: {'найдена' if session else 'нет'}\n"
+        f"Типов подарков: {market['gift_types']}\n"
+        f"Объявлений Marketplace: {market['market_listings']}\n"
+        f"Floor-групп: {market['variants']}\n"
+        f"Уведомлений: {stats['alerts']}\n"
+        f"Сканирований: {stats['scans']}"
+    )
+
+
+@dp.message(Command("history"))
+async def history_cmd(message: Message):
+    if not await allowed(message):
+        return
+    rows = await db.history(30)
+    if not rows:
+        await message.answer("История уведомлений пуста.")
+        return
+    lines = [
+        f"{r['model']} / {r['background']} / {r['symbol']} — "
+        f"{r['price']:g} Stars; -{r['discount_percent']:.1f}%\n{r['url']}"
+        for r in rows
+    ]
+    await send_long(message.bot, message.chat.id, "\n\n".join(lines))
+
+
+@dp.callback_query(F.data.in_({"market", "floor", "catalog", "account", "enable", "disable", "history", "stats"}))
+async def buttons(call: CallbackQuery, bot: Bot):
+    global monitor_enabled, monitor_task
+    if not admin(call.from_user.id):
+        await call.answer("Нет доступа", show_alert=True)
+        return
+    chat_id = call.message.chat.id if call.message else call.from_user.id
+    try:
+        if call.data == "market":
+            await show_market(bot, chat_id)
+        elif call.data == "floor":
+            floors, _ = analyze(await db.all_active(), 0)
+            if not floors:
+                await bot.send_message(chat_id, "Нет данных. Сначала обнови Marketplace.")
+            else:
+                await send_long(bot, chat_id, "\n".join(
+                    f"{m} / {b} / {s}: {p:g} Stars"
+                    for (m, b, s), p in sorted(floors.items())
+                ))
+        elif call.data == "catalog":
+            rows = await db.gift_type_list(100)
+            await send_long(bot, chat_id, "\n".join(
+                [f"Каталог: {len(rows)} типов"] +
+                [f"• {r['title']} — resale {r['resale_count']}" for r in rows]
+            ) if rows else "Каталог пуст. Сначала обнови Marketplace.")
+        elif call.data == "account":
+            session = Path(config.tg_session_path + ".session").exists()
+            await bot.send_message(
+                chat_id,
+                f"Сессия: {'найдена' if session else 'не найдена'}. "
+                "Локальная авторизация: python -m app.account_setup"
+            )
+        elif call.data == "enable":
+            if not monitor_enabled:
+                monitor_enabled = True
+                monitor_task = asyncio.create_task(monitor(bot, chat_id))
+            await bot.send_message(chat_id, "Автообновление включено.")
+        elif call.data == "disable":
+            monitor_enabled = False
+            if monitor_task:
+                monitor_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await monitor_task
+                monitor_task = None
+            await bot.send_message(chat_id, "Мониторинг остановлен.")
+        elif call.data == "history":
+            rows = await db.history(20)
+            await send_long(bot, chat_id, "\n".join(
+                f"{r['model']} — {r['price']:g} Stars; -{r['discount_percent']:.1f}%"
+                for r in rows
+            ) if rows else "История пуста.")
+        elif call.data == "stats":
+            stats = await db.stats()
+            market = await db.market_overview()
+            await bot.send_message(
+                chat_id,
+                f"Типов подарков: {market['gift_types']}\n"
+                f"Объявлений: {market['market_listings']}\n"
+                f"Floor-групп: {market['variants']}\n"
+                f"Уведомлений: {stats['alerts']}\nСканирований: {stats['scans']}"
+            )
+    except Exception as exc:
+        await bot.send_message(chat_id, f"Ошибка: {type(exc).__name__}: {exc}")
+    await call.answer()
+
+
+async def main():
+    global monitor_enabled, monitor_task
+    if not config.bot_token or config.admin_id <= 0:
+        raise RuntimeError("Заполни BOT_TOKEN и числовой ADMIN_ID.")
+    await db.init()
+    bot = Bot(config.bot_token)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        monitor_enabled = False
+        if monitor_task:
+            monitor_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await monitor_task
+        await bot.session.close()
