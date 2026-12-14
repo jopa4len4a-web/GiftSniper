@@ -571,7 +571,7 @@ async def history_cmd(message: Message):
 
 @dp.callback_query(F.data.in_({
     "market", "floor", "catalog", "account", "enable", "disable",
-    "history", "stats", "settings", "threshold_5", "threshold_10",
+    "history", "stats", "settings", "threshold_10", "threshold_15",
     "threshold_20", "paper_on", "paper_off", "home",
     "consent_link_yes", "consent_link_no"
 }))
@@ -619,8 +619,8 @@ async def buttons(call: CallbackQuery, bot: Bot):
                 "Это виртуальные Stars, реальные средства не затрагиваются.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                     [
-                        InlineKeyboardButton(text="Порог 5%", callback_data="threshold_5"),
                         InlineKeyboardButton(text="Порог 10%", callback_data="threshold_10"),
+                        InlineKeyboardButton(text="Порог 15%", callback_data="threshold_15"),
                         InlineKeyboardButton(text="Порог 20%", callback_data="threshold_20"),
                     ],
                     [
@@ -632,7 +632,7 @@ async def buttons(call: CallbackQuery, bot: Bot):
             )
         elif call.data == "home":
             await bot.send_message(chat_id, "Главное меню GiftSniper:", reply_markup=menu())
-        elif call.data in {"threshold_5", "threshold_10", "threshold_20"}:
+        elif call.data in {"threshold_10", "threshold_15", "threshold_20"}:
             value = float(call.data.split("_")[1])
             await db.set_user_setting(call.from_user.id, "threshold", value)
             await bot.send_message(chat_id, f"Твой порог установлен: {value:g}%.")
