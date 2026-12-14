@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from app.db import Database
-from app.marketplace import _attribute_names, _matches_live_listing, _stars_price
+from app.marketplace import _attribute_names, _fetch_resale_pages, _matches_live_listing, _stars_price
 
 
 class Model:
@@ -64,6 +64,50 @@ class MarketplaceParserTests(unittest.TestCase):
             gift=SimpleNamespace(slug="gift-5", resell_amount=None)
         )
         self.assertFalse(_matches_live_listing(listing, no_longer_listed))
+
+
+
+class MarketplacePaginationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_next_offset_is_used_until_telegram_finishes(self):
+        first = SimpleNamespace(id=1)
+        second = SimpleNamespace(id=2)
+
+        class FakeClient:
+            def __init__(self):
+                self.requests = []
+
+            async def __call__(self, request):
+                self.requests.append(request)
+                if len(self.requests) == 1:
+                    return SimpleNamespace(gifts=[first], next_offset="cursor-1")
+                return SimpleNamespace(gifts=[second], next_offset=None)
+
+        client = FakeClient()
+        items, pages = await _fetch_resale_pages(client, 101)
+
+        self.assertEqual(items, [first, second])
+        self.assertEqual(pages, 2)
+        self.assertEqual([request.offset for request in client.requests], ["", "cursor-1"])
+        self.assertEqual(client.requests[0].attributes_hash, 0)
+        self.assertIsNone(client.requests[1].attributes_hash)
+        self.assertTrue(all(request.sort_by_price for request in client.requests))
+        self.assertTrue(all(request.stars_only for request in client.requests))
+
+    async def test_repeated_offset_stops_instead_of_looping(self):
+        class FakeClient:
+            def __init__(self):
+                self.requests = []
+
+            async def __call__(self, request):
+                self.requests.append(request)
+                return SimpleNamespace(gifts=[], next_offset="same-cursor")
+
+        client = FakeClient()
+        items, pages = await _fetch_resale_pages(client, 202)
+
+        self.assertEqual(items, [])
+        self.assertEqual(pages, 2)
+        self.assertEqual(len(client.requests), 2)
 
 
 class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
