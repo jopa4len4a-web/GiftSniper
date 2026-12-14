@@ -50,24 +50,8 @@ def save_session(session: StringSession) -> Path:
 
 
 def load_session() -> StringSession:
-    path = encrypted_session_path()
-    if path.is_file():
-        raw = path.read_bytes()
-        if len(raw) < 32 or raw[:4] != _MAGIC:
-            raise RuntimeError(
-                "Файл сессии повреждён или имеет неизвестный формат."
-            )
-        try:
-            clear = AESGCM(_key()).decrypt(raw[4:16], raw[16:], _MAGIC)
-            return StringSession(clear.decode("utf-8"))
-        except Exception as exc:
-            raise RuntimeError(
-                "Не удалось расшифровать сессию. Проверь ключ; "
-                "не удаляй старый файл."
-            ) from exc
-
-    # Bootstrap only: after the first successful MTProto connection,
-    # marketplace.py encrypts this session to the persistent data volume.
+    # An explicitly supplied bootstrap value takes precedence, allowing the
+    # owner to rotate an existing encrypted session without deleting files.
     raw_session = (os.getenv("TG_SESSION_STRING") or "").strip()
     if raw_session:
         try:
@@ -83,6 +67,22 @@ def load_session() -> StringSession:
                 "Создай новую строку через локальный Termux-генератор."
             )
         return session
+
+    path = encrypted_session_path()
+    if path.is_file():
+        raw = path.read_bytes()
+        if len(raw) < 32 or raw[:4] != _MAGIC:
+            raise RuntimeError(
+                "Файл сессии повреждён или имеет неизвестный формат."
+            )
+        try:
+            clear = AESGCM(_key()).decrypt(raw[4:16], raw[16:], _MAGIC)
+            return StringSession(clear.decode("utf-8"))
+        except Exception as exc:
+            raise RuntimeError(
+                "Не удалось расшифровать сессию. Проверь ключ; "
+                "не удаляй старый файл."
+            ) from exc
 
     raise RuntimeError(
         "MTProto-сессия не найдена. Добавь TG_SESSION_STRING в секретные "
