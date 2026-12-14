@@ -82,7 +82,14 @@ class TelegramMarketplace:
         gift_types: list[dict[str, Any]] = []
         pages = 0
         try:
-            catalog = await self.client(functions.payments.GetStarGiftsRequest(hash=0))
+            while True:
+                try:
+                    catalog = await self.client(
+                        functions.payments.GetStarGiftsRequest(hash=0)
+                    )
+                    break
+                except FloodWaitError as exc:
+                    await asyncio.sleep(exc.seconds + 1)
             base_gifts = getattr(catalog, "gifts", []) or []
 
             for base in base_gifts:
