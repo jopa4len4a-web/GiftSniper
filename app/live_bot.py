@@ -584,7 +584,7 @@ async def buttons(call: CallbackQuery, bot: Bot):
             )
             await bot.send_message(
                 chat_id,
-                "Согласие сохранено. Одноразовый код подтверждения личности (10 минут):\\n"
+                "Согласие сохранено. Одноразовый код подтверждения личности (10 минут):\n"
                 f"<code>{token}</code>\\n\\n"
                 "Это не код входа Telegram и не MTProto-сессия. "
                 "Он только связывает подтверждённый Telegram ID с профилем GiftSniper.",
