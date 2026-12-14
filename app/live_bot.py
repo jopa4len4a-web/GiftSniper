@@ -297,9 +297,9 @@ async def link_account_cmd(message: Message):
     await message.answer(
         "Одноразовый код привязки (действует 10 минут):\n"
         f"<code>{token}</code>\n\n"
-        "На Android установи Termux, затем запусти локальный помощник GiftSniper.\n"
-        "Введи username бота и этот код. Номер, код входа и 2FA вводятся только в Termux; "
-        "файл сессии остаётся на телефоне.",
+        "Это подтверждает Telegram-аккаунт, но не передаёт его сессию боту.\n"
+        "Для чтения Marketplace используется серверная сессия TG_SESSION_PATH, "
+        "которую владелец настраивает в консоли BotHost.",
         parse_mode="HTML",
     )
 
@@ -319,7 +319,7 @@ async def link_confirm_cmd(message: Message):
         await message.answer("Код недействителен, истёк или создан для другого Telegram-аккаунта. Запроси новый через /link.")
         return
     await message.answer(
-        "Аккаунт подтверждён и привязан. Код входа, пароль и файл сессии бот не получал."
+        "Аккаунт подтверждён. Сессия не передавалась боту; источник Marketplace не изменён."
     )
 
 
@@ -339,10 +339,12 @@ async def account_status(message: Message):
     if linked:
         await message.answer(
             f"Статус: привязан\nTelegram ID: {linked['telegram_user_id']}\n"
-            f"Username: @{linked['username'] or 'не задан'}\nКоманда отключения: /unlink"
+            f"Username: @{linked['username'] or 'не задан'}\n"
+            "Это проверка личности, а не подключение MTProto-сессии.\n"
+            "Marketplace использует серверную TG_SESSION_PATH.\nКоманда отключения: /unlink"
         )
     else:
-        await message.answer("Статус: не привязан. Нажми «Подключить аккаунт» или отправь /link.")
+        await message.answer("Статус: не привязан. Нажми «Аккаунт и сессия» или отправь /link.")
     
 
 @dp.message(Command("market"))
@@ -562,8 +564,8 @@ async def buttons(call: CallbackQuery, bot: Bot):
                     chat_id,
                     "Одноразовый код на 10 минут:\n"
                     f"<code>{token}</code>\n\n"
-                    "На Android запусти локальный помощник GiftSniper в Termux.\n"
-                    "Введи username бота и этот код. Авторизация и файл сессии останутся на телефоне.",
+                    "Это проверка личности, а не передача сессии.\n"
+                    "Marketplace использует серверную сессию TG_SESSION_PATH.",
                     parse_mode="HTML",
                 )
         elif call.data == "enable":
