@@ -34,6 +34,7 @@ def menu():
          InlineKeyboardButton(text="Остановить", callback_data="disable")],
         [InlineKeyboardButton(text="История", callback_data="history"),
          InlineKeyboardButton(text="Статистика", callback_data="stats")],
+        [InlineKeyboardButton(text="Настройки", callback_data="settings")],
     ])
 
 
@@ -543,7 +544,11 @@ async def history_cmd(message: Message):
     await send_long(message.bot, message.chat.id, "\n\n".join(lines))
 
 
-@dp.callback_query(F.data.in_({"market", "floor", "catalog", "account", "enable", "disable", "history", "stats"}))
+@dp.callback_query(F.data.in_({
+    "market", "floor", "catalog", "account", "enable", "disable",
+    "history", "stats", "settings", "threshold_5", "threshold_10",
+    "threshold_20", "paper_on", "paper_off", "home"
+}))
 async def buttons(call: CallbackQuery, bot: Bot):
     if not admin(call.from_user.id) and not await db.has_access(
         call.from_user.id, call.from_user.username
@@ -552,7 +557,54 @@ async def buttons(call: CallbackQuery, bot: Bot):
         return
     chat_id = call.message.chat.id if call.message else call.from_user.id
     try:
-        if call.data == "market":
+        if call.data == "settings":
+            threshold = await db.get_user_setting(
+                call.from_user.id, "threshold", config.default_threshold
+            )
+            paper_auto = await db.get_user_setting(
+                call.from_user.id, "paper_auto", "0"
+            ) == "1"
+            paper_balance = await db.get_user_setting(
+                call.from_user.id, "paper_balance", "0"
+            )
+            await bot.send_message(
+                chat_id,
+                "Твои настройки\\n"
+                f"Порог отклонения: {float(threshold):g}%\\n"
+                f"Автосимуляция: {'включена' if paper_auto else 'выключена'}\\n"
+                f"Виртуальный баланс: {float(paper_balance):g} Stars\\n\\n"
+                "Баланс меняется командой /paper_budget 1000. "
+                "Это виртуальные Stars, реальные средства не затрагиваются.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [
+                        InlineKeyboardButton(text="Порог 5%", callback_data="threshold_5"),
+                        InlineKeyboardButton(text="Порог 10%", callback_data="threshold_10"),
+                        InlineKeyboardButton(text="Порог 20%", callback_data="threshold_20"),
+                    ],
+                    [
+                        InlineKeyboardButton(text="Включить автосимуляцию", callback_data="paper_on"),
+                        InlineKeyboardButton(text="Выключить", callback_data="paper_off"),
+                    ],
+                    [InlineKeyboardButton(text="Назад", callback_data="home")],
+                ]),
+            )
+        elif call.data == "home":
+            await bot.send_message(chat_id, "Главное меню GiftSniper:", reply_markup=menu())
+        elif call.data in {"threshold_5", "threshold_10", "threshold_20"}:
+            value = float(call.data.split("_")[1])
+            await db.set_user_setting(call.from_user.id, "threshold", value)
+            await bot.send_message(chat_id, f"Твой порог установлен: {value:g}%.")
+        elif call.data in {"paper_on", "paper_off"}:
+            enabled = call.data == "paper_on"
+            await db.set_user_setting(
+                call.from_user.id, "paper_auto", "1" if enabled else "0"
+            )
+            await bot.send_message(
+                chat_id,
+                "Автосимуляция включена. Реальные Stars не списываются."
+                if enabled else "Автосимуляция выключена.",
+            )
+        elif call.data == "market":
             await show_market(bot, chat_id)
         elif call.data == "floor":
             # Keep the button consistent with /floor: only live Telegram Marketplace rows.
