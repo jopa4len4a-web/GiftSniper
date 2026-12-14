@@ -569,10 +569,10 @@ async def buttons(call: CallbackQuery, bot: Bot):
             )
             await bot.send_message(
                 chat_id,
-                "Твои настройки\\n"
-                f"Порог отклонения: {float(threshold):g}%\\n"
-                f"Автосимуляция: {'включена' if paper_auto else 'выключена'}\\n"
-                f"Виртуальный баланс: {float(paper_balance):g} Stars\\n\\n"
+                "Твои настройки\n"
+                f"Порог отклонения: {float(threshold):g}%\n"
+                f"Автосимуляция: {'включена' if paper_auto else 'выключена'}\n"
+                f"Виртуальный баланс: {float(paper_balance):g} Stars\n\n"
                 "Баланс меняется командой /paper_budget 1000. "
                 "Это виртуальные Stars, реальные средства не затрагиваются.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[
