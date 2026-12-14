@@ -617,7 +617,7 @@ async def pricecheck_listing(call: CallbackQuery):
     listing = await db.market_listing_by_id(listing_id)
     if listing is None:
         await call.answer(
-            "Объявление больше неактивно в текущем снимке.",
+            "Не удалось найти сохранённое объявление для проверки.",
             show_alert=True,
         )
         return
