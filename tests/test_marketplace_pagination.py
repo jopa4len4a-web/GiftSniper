@@ -20,6 +20,11 @@ class FakeClient:
         return response
 
 
+class FakeFloodWait(Exception):
+    def __init__(self, seconds=0):
+        self.seconds = seconds
+
+
 class MarketplacePaginationTests(unittest.IsolatedAsyncioTestCase):
     async def test_follows_all_pages_until_empty_cursor(self):
         client = FakeClient([
@@ -52,6 +57,33 @@ class MarketplacePaginationTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(marketplace, "MAX_RESALE_PAGES", 1):
             with self.assertRaises(marketplace.MarketplacePaginationError):
                 await marketplace._fetch_resale_pages(client, 123)
+
+    async def test_flood_wait_retries_then_succeeds(self):
+        client = FakeClient([
+            FakeFloodWait(),
+            SimpleNamespace(gifts=["first"], next_offset=""),
+        ])
+
+        with patch.object(marketplace, "FloodWaitError", FakeFloodWait):
+            with patch.object(marketplace.asyncio, "sleep", return_value=None):
+                response = await marketplace._call_with_flood_wait(
+                    client, SimpleNamespace(offset=""), "test operation"
+                )
+
+        self.assertEqual(response.gifts, ["first"])
+        self.assertEqual(len(client.offsets), 2)
+
+    async def test_flood_wait_retry_limit_aborts(self):
+        client = FakeClient([FakeFloodWait() for _ in range(4)])
+
+        with patch.object(marketplace, "FloodWaitError", FakeFloodWait):
+            with patch.object(marketplace.asyncio, "sleep", return_value=None):
+                with self.assertRaises(RuntimeError):
+                    await marketplace._call_with_flood_wait(
+                        client, SimpleNamespace(offset=""), "test operation"
+                    )
+
+        self.assertEqual(len(client.offsets), 4)
 
     async def test_non_text_cursor_is_rejected(self):
         client = FakeClient([
