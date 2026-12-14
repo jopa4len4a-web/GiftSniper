@@ -52,7 +52,8 @@ For live Marketplace access:
 - `TG_API_ID`
 - `TG_API_HASH`
 - `TG_SESSION_PATH=/app/data/telegram_userbot`
-- `TG_SESSION_ENCRYPTION_KEY` — отдельный секрет: 64 hex-символа (32 байта), хранить только в защищённых переменных BotHost отдельно от `/app/data`.
+- `TG_SESSION_STRING` — временная секретная переменная для первого запуска; после успешного сохранения зашифрованной сессии её нужно удалить из панели BotHost.
+- `TG_SESSION_ENCRYPTION_KEY` — постоянный отдельный секрет: 64 hex-символа (32 байта), хранить в защищённых переменных BotHost отдельно от `/app/data`.
 
 Optional:
 - `DB_PATH=/app/data/giftsniper.db`
@@ -63,17 +64,18 @@ Optional:
 
 The optional `/link` flow only verifies that a Telegram account belongs to the requesting user. It does not upload a Telethon session and does not change the Marketplace data source. The read-only collector uses the single server session configured by `TG_SESSION_PATH`.
 
-### First-time MTProto setup on BotHost (without QR)
+### First-time MTProto setup with Termux (no QR and no BotHost console)
 
-1. Set `BOT_TOKEN`, `ADMIN_ID`, `TG_API_ID`, `TG_API_HASH` and a private 64-character hex `TG_SESSION_ENCRYPTION_KEY` in BotHost project settings.
-2. Ensure `/app/data` is mounted to persistent storage.
-3. Rebuild the Docker image and start the container.
-4. Open the container console and run once: `python -m app.account_setup`.
-5. Enter the Telegram phone number in the console. Telegram sends a one-time login code to the official Telegram app; enter that code in the console prompt. The code input is hidden and is not stored. Do not send the code to the bot or anyone else.
-6. If Telegram requires a 2FA password, setup stops. Accounts with 2FA are not supported; the password is never requested or stored.
-7. The session is saved encrypted at `TG_SESSION_PATH.enc`. Restart the bot; it reuses that session and setup is not needed on every restart.
+1. Install Python in Termux: `pkg update && pkg install python`.
+2. Install Telethon: `python -m pip install telethon`.
+3. Download the local generator from this repository: `curl -L https://raw.githubusercontent.com/jopa4len4a-web/GiftSniper/main/tools/termux_session.py -o termux_session.py`.
+4. Run it: `python termux_session.py`. Enter your own `TG_API_ID`, `TG_API_HASH` (from `my.telegram.org`) and phone number. The login code is entered locally in Termux; the script does not send it to the bot or save it.
+5. If Telegram requires a 2FA password, the generator stops without asking for it. Accounts with 2FA are not supported.
+6. In BotHost's protected environment-variable panel, set `TG_API_ID`, `TG_API_HASH`, `TG_SESSION_STRING` (the generated value) and `TG_SESSION_ENCRYPTION_KEY`. Generate the encryption key locally with `python -c "import secrets; print(secrets.token_hex(32))"`. Also set the normal bot variables.
+7. Ensure `/app/data` is persistent, then restart the bot. On its first successful MTProto connection, GiftSniper encrypts the session into `TG_SESSION_PATH.enc`.
+8. After confirming the bot connects successfully, remove `TG_SESSION_STRING` from BotHost's environment panel and restart once more. Keep `TG_SESSION_ENCRYPTION_KEY` permanently; without it the encrypted session cannot be opened.
 
-This flow uses MTProto phone-code authorization directly in the private BotHost console. It does not generate or scan a QR code. Keep the console private and keep `TG_SESSION_ENCRYPTION_KEY` separate from the data volume. Losing the key makes the encrypted session unrecoverable.
+The StringSession is a bearer credential: anyone who obtains it may be able to access the Telegram account. Never paste it into this chat, send it to a bot, commit it to Git, or include it in logs. The collector is read-only and does not execute purchases or transfer Stars. The server uses one owner-configured session; the optional `/link` flow does not turn every linked user's account into a separate data source.
 
 Monitoring preferences, notification history and virtual simulation balances are per-user. The Marketplace snapshot is shared.
 
