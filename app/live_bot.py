@@ -363,10 +363,17 @@ async def unlink_account_cmd(message: Message):
 async def account_status(message: Message):
     if not await allowed(message):
         return
-    session = Path(config.tg_session_path + ".enc").exists()
+    session_file = Path(config.tg_session_path + ".enc").exists()
+    bootstrap = bool(__import__("os").getenv("TG_SESSION_STRING"))
+    session = session_file or bootstrap
     linked = await db.linked_account(message.from_user.id)
+    state = (
+        "зашифрованная сессия найдена" if session_file
+        else "StringSession задана; ожидается первое подключение" if bootstrap
+        else "сессия не найдена"
+    )
     text = (
-        "Marketplace MTProto: " + ("сессия найдена" if session else "сессия не найдена") + "\n"
+        "Marketplace MTProto: " + state + "\n"
         f"Зашифрованный файл: {config.tg_session_path}.enc\n"
         "Сбор выполняется одной серверной сессией владельца.\n"
         "Привязка через /link не переключает источник данных."
@@ -378,8 +385,9 @@ async def account_status(message: Message):
         )
     if not session:
         text += (
-            "\nВладелец должен задать TG_API_ID и TG_API_HASH, затем выполнить "
-            "python -m app.account_setup в консоли BotHost."
+            "\nДобавь TG_API_ID, TG_API_HASH, TG_SESSION_STRING и "
+            "TG_SESSION_ENCRYPTION_KEY в секретные переменные BotHost, "
+            "затем пересобери и перезапусти приложение."
         )
     await message.answer(text)
 
@@ -656,13 +664,22 @@ async def buttons(call: CallbackQuery, bot: Bot):
                 [f"• {r['title']} — resale {r['resale_count']}" for r in rows]
             ) if rows else "Каталог пуст. Сначала обнови Marketplace.")
         elif call.data == "account":
-            session = Path(config.tg_session_path + ".enc").exists()
+            session_file = Path(config.tg_session_path + ".enc").exists()
+            bootstrap = bool(__import__("os").getenv("TG_SESSION_STRING"))
+            state = (
+                "зашифрованная сессия найдена" if session_file
+                else "StringSession задана; ожидается первое подключение" if bootstrap
+                else "сессия не найдена"
+            )
             await bot.send_message(
                 chat_id,
-                "Marketplace MTProto: " + ("сессия найдена" if session else "сессия не найдена") + "\n"
-                f"Зашифрованный файл: {config.tg_session_path}.enc\n"
-                "Для настройки владелец выполняет python -m app.account_setup "
-                "в консоли BotHost. Команда /link только подтверждает личность."
+                "Marketplace MTProto: " + state + "\\n"
+                f"Зашифрованный файл: {config.tg_session_path}.enc\\n"
+                "Для первого запуска задай TG_API_ID, TG_API_HASH, "
+                "TG_SESSION_STRING и TG_SESSION_ENCRYPTION_KEY в секретных "
+                "переменных BotHost, затем пересобери приложение. "
+                "После первого успешного подключения TG_SESSION_STRING "
+                "можно удалить. Команда /link только подтверждает личность."
             )
         elif call.data == "enable":
             task = monitor_tasks.get(call.from_user.id)
