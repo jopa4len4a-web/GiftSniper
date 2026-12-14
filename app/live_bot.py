@@ -181,6 +181,28 @@ async def monitor(bot: Bot, chat_id: int, user_id: int):
         await asyncio.sleep(max(60, config.market_interval))
 
 
+async def reconcile_monitor_access(bot: Bot):
+    """Stop persisted monitor jobs immediately when their access is revoked."""
+    for saved in await db.enabled_monitors():
+        user_id = int(saved["user_id"])
+        chat_id = int(saved["chat_id"])
+        authorized = admin(user_id) or await db.has_access(user_id)
+        if not authorized:
+            try:
+                chat = await bot.get_chat(user_id)
+                authorized = await db.has_access(user_id, chat.username)
+            except Exception:
+                authorized = False
+        if authorized:
+            continue
+        task = monitor_tasks.pop(user_id, None)
+        await db.set_monitor(user_id, chat_id, False)
+        if task:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+
 @dp.message(CommandStart())
 async def start(message: Message):
     if not await allowed(message):
@@ -212,6 +234,7 @@ async def public_access_cmd(message: Message):
         return
     enabled = parts[1].lower() == "on"
     await db.set_public_access(enabled)
+    await reconcile_monitor_access(message.bot)
     await message.answer(
         "Доступ всем открыт. Любой пользователь сможет пользоваться ботом."
         if enabled else
@@ -266,6 +289,7 @@ async def revoke_access_cmd(message: Message):
         if (row["username"] or "").lower() == username:
             await db.revoke_user(row["user_id"])
             removed = True
+    await reconcile_monitor_access(message.bot)
     await message.answer(
         f"Доступ для @{username} отозван." if removed
         else f"@{username} не найден в списке выданных доступов."
@@ -728,6 +752,16 @@ async def main():
         for saved in await db.enabled_monitors():
             user_id = int(saved["user_id"])
             chat_id = int(saved["chat_id"])
+            authorized = admin(user_id) or await db.has_access(user_id)
+            if not authorized:
+                try:
+                    chat = await bot.get_chat(user_id)
+                    authorized = await db.has_access(user_id, chat.username)
+                except Exception:
+                    authorized = False
+            if not authorized:
+                await db.set_monitor(user_id, chat_id, False)
+                continue
             monitor_tasks[user_id] = asyncio.create_task(
                 monitor(bot, chat_id, user_id)
             )
