@@ -740,6 +740,15 @@ async def add_to_purchase_queue(call: CallbackQuery):
         return
 
     if current_price <= target_price:
+        watch_rows = await db.purchase_watchlist(call.from_user.id, 50)
+        saved_watch = next(
+            (item for item in watch_rows if int(item["listing_id"]) == listing_id),
+            None,
+        )
+        if saved_watch:
+            await db.mark_purchase_watch_ready(
+                call.from_user.id, saved_watch["watch_id"], current_price
+            )
         status = (
             f"Сейчас {current_price:g} Stars — не выше твоего лимита "
             f"{target_price:g} Stars."
