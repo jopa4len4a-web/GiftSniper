@@ -161,7 +161,7 @@ async def public_access_cmd(message: Message):
     if len(parts) != 2 or parts[1].lower() not in {"on", "off"}:
         enabled = await db.public_access_enabled()
         await message.answer(
-            f"Доступ всем сейчас: {'открыт' if enabled else 'закрыт'}\\n"
+            f"Доступ всем сейчас: {'открыт' if enabled else 'закрыт'}\n"
             "Использование: /access_public on или /access_public off"
         )
         return
@@ -249,9 +249,9 @@ async def access_list_cmd(message: Message):
     if len(lines) == 2:
         lines.append("Пока никому не выдан.")
     lines.append(
-        "\\nКоманды: /access_public on|off, /grant @username, /revoke @username"
+        "\nКоманды: /access_public on|off, /grant @username, /revoke @username"
     )
-    await message.answer("\\n".join(lines))
+    await message.answer("\n".join(lines))
 
 
 
@@ -262,9 +262,9 @@ async def link_account_cmd(message: Message):
     token = secrets.token_urlsafe(24)
     await db.create_account_link_token(message.from_user.id, token, int(time.time()) + 600)
     await message.answer(
-        "Одноразовый код привязки (действует 10 минут):\\n"
-        f"<code>{token}</code>\\n\\n"
-        "На Android установи Termux, затем запусти локальный помощник GiftSniper.\\n"
+        "Одноразовый код привязки (действует 10 минут):\n"
+        f"<code>{token}</code>\n\n"
+        "На Android установи Termux, затем запусти локальный помощник GiftSniper.\n"
         "Введи username бота и этот код. Номер, код входа и 2FA вводятся только в Termux; "
         "файл сессии остаётся на телефоне.",
         parse_mode="HTML",
@@ -305,8 +305,8 @@ async def account_status(message: Message):
     linked = await db.linked_account(message.from_user.id)
     if linked:
         await message.answer(
-            f"Статус: привязан\\nTelegram ID: {linked['telegram_user_id']}\\n"
-            f"Username: @{linked['username'] or 'не задан'}\\nКоманда отключения: /unlink"
+            f"Статус: привязан\nTelegram ID: {linked['telegram_user_id']}\n"
+            f"Username: @{linked['username'] or 'не задан'}\nКоманда отключения: /unlink"
         )
     else:
         await message.answer("Статус: не привязан. Нажми «Подключить аккаунт» или отправь /link.")
@@ -450,16 +450,16 @@ async def buttons(call: CallbackQuery, bot: Bot):
                 await bot.send_message(
                     chat_id,
                     f"Привязан: @{linked['username'] or 'без username'} "
-                    f"(ID {linked['telegram_user_id']}).\\nОтключить: /unlink"
+                    f"(ID {linked['telegram_user_id']}).\nОтключить: /unlink"
                 )
             else:
                 token = secrets.token_urlsafe(24)
                 await db.create_account_link_token(call.from_user.id, token, int(time.time()) + 600)
                 await bot.send_message(
                     chat_id,
-                    "Одноразовый код на 10 минут:\\n"
-                    f"<code>{token}</code>\\n\\n"
-                    "На Android запусти локальный помощник GiftSniper в Termux.\\n"
+                    "Одноразовый код на 10 минут:\n"
+                    f"<code>{token}</code>\n\n"
+                    "На Android запусти локальный помощник GiftSniper в Termux.\n"
                     "Введи username бота и этот код. Авторизация и файл сессии останутся на телефоне.",
                     parse_mode="HTML",
                 )
