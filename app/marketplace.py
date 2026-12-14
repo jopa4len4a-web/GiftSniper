@@ -12,6 +12,36 @@ from app.config import config
 from app.session_store import encrypted_session_path, load_session, save_session
 
 
+MAX_RESALE_PAGES = 500
+MAX_FLOOD_WAIT_RETRIES = 3
+MAX_FLOOD_WAIT_SECONDS = 120
+
+
+class MarketplacePaginationError(RuntimeError):
+    """The resale listing cursor did not terminate safely."""
+
+
+async def _call_with_flood_wait(client, request, operation: str):
+    """Retry transient Telegram FloodWait responses a bounded number of times."""
+    retries = 0
+    while True:
+        try:
+            return await client(request)
+        except FloodWaitError as exc:
+            retries += 1
+            if retries > MAX_FLOOD_WAIT_RETRIES:
+                raise RuntimeError(
+                    f"Telegram FloodWait limit exceeded during {operation}."
+                ) from exc
+            wait_seconds = int(exc.seconds) + 1
+            if wait_seconds > MAX_FLOOD_WAIT_SECONDS:
+                raise RuntimeError(
+                    f"Telegram requested a {wait_seconds}s FloodWait during {operation}; "
+                    "scan aborted to preserve the previous snapshot."
+                ) from exc
+            await asyncio.sleep(wait_seconds)
+
+
 @dataclass
 class MarketSyncResult:
     gift_types: int
@@ -82,36 +112,45 @@ def _matches_live_listing(listing, response) -> bool:
 
 
 async def _fetch_resale_pages(client, gift_id: int):
-    """Follow Telegram's opaque next_offset cursor until pagination is complete."""
+    """Fetch every resale page or fail; never report a truncated scan as complete."""
     items = []
     pages = 0
     offset = ""
-    seen_offsets = set()
+    seen_offsets = {offset}
     while True:
-        try:
-            response = await client(
-                functions.payments.GetResaleStarGiftsRequest(
-                    gift_id=gift_id,
-                    offset=offset,
-                    limit=100,
-                    sort_by_price=True,
-                    stars_only=True,
-                    attributes_hash=0 if not offset else None,
-                )
-            )
-        except FloodWaitError as exc:
-            await asyncio.sleep(exc.seconds + 1)
-            continue
+        request = functions.payments.GetResaleStarGiftsRequest(
+            gift_id=gift_id,
+            offset=offset,
+            limit=100,
+            sort_by_price=True,
+            stars_only=True,
+            attributes_hash=0 if not offset else None,
+        )
+        response = await _call_with_flood_wait(
+            client, request, f"resale pagination for gift {gift_id}"
+        )
 
         pages += 1
         items.extend(getattr(response, "gifts", []) or [])
         next_offset = getattr(response, "next_offset", None)
-        if not next_offset or next_offset == offset or next_offset in seen_offsets:
-            break
+        if not next_offset:
+            return items, pages
+        if not isinstance(next_offset, str):
+            raise MarketplacePaginationError(
+                f"Telegram returned a non-text pagination cursor for gift {gift_id}."
+            )
+        if next_offset in seen_offsets:
+            raise MarketplacePaginationError(
+                f"Telegram repeated a pagination cursor for gift {gift_id}; "
+                "the snapshot was not committed."
+            )
+        if pages >= MAX_RESALE_PAGES:
+            raise MarketplacePaginationError(
+                f"Gift {gift_id} exceeded the {MAX_RESALE_PAGES}-page safety limit."
+            )
         seen_offsets.add(next_offset)
         offset = next_offset
         await asyncio.sleep(0.15)
-    return items, pages
 
 
 class TelegramMarketplace:
@@ -153,14 +192,11 @@ class TelegramMarketplace:
         gift_types: list[dict[str, Any]] = []
         pages = 0
         try:
-            while True:
-                try:
-                    catalog = await self.client(
-                        functions.payments.GetStarGiftsRequest(hash=0)
-                    )
-                    break
-                except FloodWaitError as exc:
-                    await asyncio.sleep(exc.seconds + 1)
+            catalog = await _call_with_flood_wait(
+                self.client,
+                functions.payments.GetStarGiftsRequest(hash=0),
+                "gift catalog retrieval",
+            )
             base_gifts = getattr(catalog, "gifts", []) or []
 
             for base in base_gifts:
@@ -231,19 +267,18 @@ class TelegramMarketplace:
                 listing_id = listing.get("id")
                 if not slug or listing_id is None:
                     continue
-                while True:
-                    try:
-                        response = await self.client(
-                            functions.payments.GetUniqueStarGiftRequest(slug=slug)
-                        )
-                        if _matches_live_listing(listing, response):
-                            verified.add(int(listing_id))
-                        break
-                    except FloodWaitError as exc:
-                        await asyncio.sleep(exc.seconds + 1)
-                    except Exception:
-                        # Fail closed: an API error must never become a stale alert.
-                        break
+                try:
+                    response = await _call_with_flood_wait(
+                        self.client,
+                        functions.payments.GetUniqueStarGiftRequest(slug=slug),
+                        f"verification of listing {listing_id}",
+                    )
+                    if _matches_live_listing(listing, response):
+                        verified.add(int(listing_id))
+                except Exception:
+                    # Fail closed: API errors and excessive FloodWaits never
+                    # become stale alerts and never trap the verifier forever.
+                    pass
                 await asyncio.sleep(0.1)
             return verified
         finally:
