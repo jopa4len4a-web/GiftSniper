@@ -84,7 +84,7 @@ def price_check_keyboard(listing_id: int, shown_price: float):
 def deal_keyboard(listing_id: int, shown_price: float):
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(
-            text="Поставить в очередь покупки",
+            text="Поставить на покупку",
             callback_data=f"buyqueue:{int(listing_id)}:{float(shown_price):g}",
         )],
         [InlineKeyboardButton(
