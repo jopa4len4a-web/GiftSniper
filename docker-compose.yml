@@ -1,0 +1,8 @@
+services:
+  giftsniper:
+    build: .
+    container_name: giftsniper
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data
