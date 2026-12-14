@@ -3,6 +3,11 @@ services:
     build: .
     container_name: giftsniper
     restart: unless-stopped
-    env_file: .env
+    environment:
+      BOT_TOKEN: ${BOT_TOKEN:-}
+      ADMIN_ID: ${ADMIN_ID:-0}
+      DB_PATH: ${DB_PATH:-/app/data/giftsniper.db}
+      DEFAULT_THRESHOLD_PERCENT: ${DEFAULT_THRESHOLD_PERCENT:-10}
+      SCAN_INTERVAL_SECONDS: ${SCAN_INTERVAL_SECONDS:-60}
     volumes:
       - ./data:/app/data
