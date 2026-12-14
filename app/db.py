@@ -242,8 +242,17 @@ class Database:
             return cur.rowcount > 0
 
     async def sync_market_snapshot(self, gift_types, listings):
+        # An empty catalog is almost always an upstream/API failure. Refuse it
+        # here as well as in the collector so no caller can erase a good snapshot.
+        if not gift_types:
+            raise ValueError(
+                "Refusing to replace Marketplace snapshot with an empty catalog."
+            )
         now = datetime.now(timezone.utc).isoformat()
         async with self.connect() as db:
+            # Lock before touching the current snapshot. All deactivation,
+            # inserts and sync metadata remain one atomic transaction.
+            await db.execute("BEGIN IMMEDIATE")
             await db.execute(
                 "UPDATE listings SET active=0, updated_at=CURRENT_TIMESTAMP "
                 "WHERE source='telegram_mtproto' AND active=1"
