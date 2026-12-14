@@ -241,6 +241,7 @@ class Database:
                 "UPDATE listings SET active=0, updated_at=CURRENT_TIMESTAMP "
                 "WHERE source='telegram_mtproto' AND active=1"
             )
+            await db.execute("DELETE FROM gift_types")
             for gift in gift_types:
                 await db.execute("""
                     INSERT INTO gift_types(gift_id,title,base_price,resale_count,variants_json,updated_at)
@@ -285,6 +286,13 @@ class Database:
         async with self.connect() as db:
             cur = await db.execute(
                 "SELECT * FROM listings WHERE active=1 ORDER BY price ASC"
+            )
+            return await cur.fetchall()
+
+    async def market_active(self):
+        async with self.connect() as db:
+            cur = await db.execute(
+                "SELECT * FROM listings WHERE active=1 AND source='telegram_mtproto' ORDER BY price ASC"
             )
             return await cur.fetchall()
 
