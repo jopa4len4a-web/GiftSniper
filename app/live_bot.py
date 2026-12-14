@@ -124,7 +124,16 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
         for (model, background, symbol), price in sorted(floors.items()):
             lines.append(f"• {model} / {background} / {symbol}: {price:g} Stars")
     alerts = []
+    paper_events = []
     for row, reference, discount in deals:
+        paper = await db.simulate_paper_purchase(
+            recipient_id, row["id"], row["price"], reference, discount
+        )
+        if paper:
+            paper_events.append(
+                f"{row['model']} / {row['background']} / {row['symbol']} — "
+                f"{row['price']:g} виртуальных Stars; остаток {paper['balance']:g}"
+            )
         await db.add_alert_once(row["id"], reference, discount)
         if await db.add_user_alert_once(recipient_id, row["id"], reference, discount):
             alerts.append(
@@ -133,12 +142,19 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
             )
     if alerts:
         lines.append("\nНовые отклонения:\n" + "\n\n".join(alerts))
-    elif not quiet:
+    if paper_events:
+        lines.append("\nВИРТУАЛЬНЫЕ СДЕЛКИ (без списания Stars):\n" + "\n".join(paper_events))
+    if not alerts and not paper_events and not quiet:
         lines.append("\nНовых ценовых отклонений нет.")
     if not quiet:
         await send_long(bot, chat_id, "\n".join(lines))
-    elif alerts:
-        await send_long(bot, chat_id, "GiftSniper — новые отклонения:\n\n" + "\n\n".join(alerts))
+    elif alerts or paper_events:
+        report = "GiftSniper — новые события:\n\n"
+        if alerts:
+            report += "Отклонения:\n" + "\n\n".join(alerts) + "\n\n"
+        if paper_events:
+            report += "Виртуальные сделки (реальные Stars не списываются):\n" + "\n".join(paper_events)
+        await send_long(bot, chat_id, report)
 
 
 async def monitor(bot: Bot, chat_id: int, user_id: int):
@@ -398,6 +414,77 @@ async def threshold_cmd(message: Message):
         return
     await db.set_user_setting(message.from_user.id, "threshold", value)
     await message.answer(f"Твой порог отклонения установлен: {value:g}%")
+
+
+
+@dp.message(Command("paper"))
+async def paper_status_cmd(message: Message):
+    if not await allowed(message):
+        return
+    balance = float(await db.get_user_setting(message.from_user.id, "paper_balance", 0))
+    enabled = await db.get_user_setting(message.from_user.id, "paper_auto", "0") == "1"
+    rows = await db.paper_history(message.from_user.id, 1000)
+    await message.answer(
+        "Виртуальный режим: " + ("включён" if enabled else "выключен") + "\n"
+        f"Виртуальный баланс: {balance:g} Stars\n"
+        f"Симулированных сделок: {len(rows)}\n"
+        "Реальные Stars не списываются."
+    )
+
+
+@dp.message(Command("paper_budget"))
+async def paper_budget_cmd(message: Message):
+    if not await allowed(message):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2:
+        await message.answer("Формат: /paper_budget 1000 — виртуальный баланс в Stars.")
+        return
+    try:
+        value = float(parts[1].replace(",", "."))
+        if not 0 <= value <= 1_000_000_000:
+            raise ValueError
+    except ValueError:
+        await message.answer("Укажи виртуальный баланс от 0 до 1 000 000 000 Stars.")
+        return
+    await db.set_user_setting(message.from_user.id, "paper_balance", value)
+    await message.answer(f"Виртуальный баланс установлен: {value:g} Stars. Реальные средства не затрагиваются.")
+
+
+@dp.message(Command("paper_auto"))
+async def paper_auto_cmd(message: Message):
+    if not await allowed(message):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2 or parts[1].lower() not in {"on", "off"}:
+        enabled = await db.get_user_setting(message.from_user.id, "paper_auto", "0") == "1"
+        await message.answer(
+            f"Автосимуляция: {'включена' if enabled else 'выключена'}\n"
+            "Использование: /paper_auto on или /paper_auto off"
+        )
+        return
+    enabled = parts[1].lower() == "on"
+    await db.set_user_setting(message.from_user.id, "paper_auto", "1" if enabled else "0")
+    await message.answer(
+        "Автосимуляция включена. Сделки будут записываться только в виртуальный журнал."
+        if enabled else "Автосимуляция выключена."
+    )
+
+
+@dp.message(Command("paper_history"))
+async def paper_history_cmd(message: Message):
+    if not await allowed(message):
+        return
+    rows = await db.paper_history(message.from_user.id, 30)
+    if not rows:
+        await message.answer("Виртуальных сделок пока нет.")
+        return
+    lines = [
+        f"{r['model']} / {r['background']} / {r['symbol']} — "
+        f"{r['price']:g} виртуальных Stars; скидка {r['discount_percent']:.1f}%\n{r['url']}"
+        for r in rows
+    ]
+    await send_long(message.bot, message.chat.id, "Виртуальная история:\n" + "\n\n".join(lines))
 
 
 @dp.message(Command("status"))
