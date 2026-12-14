@@ -4,10 +4,10 @@ import sys
 from pathlib import Path
 
 import qrcode
-from telethon import TelegramClient
+from telethon import TelegramClient\nfrom telethon.sessions import StringSession
 from telethon.errors import SessionPasswordNeededError
 
-from app.config import config
+from app.config import config\nfrom app.session_store import save_session
 
 
 def _print_login_qr(url: str) -> None:
@@ -25,14 +25,19 @@ async def main():
     if not config.tg_api_id or not config.tg_api_hash:
         raise SystemExit("Сначала задай TG_API_ID и TG_API_HASH в переменных BotHost.")
 
-    session_path = Path(config.tg_session_path)
-    session_path.parent.mkdir(parents=True, exist_ok=True)
-    client = TelegramClient(str(session_path), config.tg_api_id, config.tg_api_hash)
+    if len(config.tg_session_encryption_key) != 64:
+        raise SystemExit(
+            "Задай TG_SESSION_ENCRYPTION_KEY: 64 hex-символа (32 байта). "
+            "Храни ключ отдельно от каталога data и не публикуй его."
+        )
+    client = TelegramClient(StringSession(), config.tg_api_id, config.tg_api_hash)
     await client.connect()
     try:
         if await client.is_user_authorized():
             me = await client.get_me()
-            print(f"Аккаунт уже подключён: @{me.username or 'без username'} (ID {me.id})")
+            path = save_session(client.session)
+            print(f"Аккаунт уже подключён: @{me.username or 'без username'} (ID {me.id}).")
+            print(f"Зашифрованная сессия сохранена: {path}")
             return
 
         login = await client.qr_login()
@@ -51,9 +56,9 @@ async def main():
             await client.sign_in(password=password)
 
         me = await client.get_me()
+        path = save_session(client.session)
         print(f"Сессия создана для @{me.username or 'без username'} (ID {me.id}).")
-        print(f"Файл сессии сохранён: {session_path}")
-        print("Сохрани каталог сессии в постоянном хранилище BotHost.")
+        print(f"Зашифрованная сессия сохранена: {path}")
         print("Не отправляй файл .session, QR-код или пароль никому.")
     finally:
         await client.disconnect()
