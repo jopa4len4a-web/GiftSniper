@@ -1,15 +1,19 @@
 from pathlib import Path
+from contextlib import asynccontextmanager
 import aiosqlite
 
 class Database:
     def __init__(self, path: str):
         self.path = path
 
+    @asynccontextmanager
     async def connect(self):
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         db = aiosqlite.connect(self.path)
         db.row_factory = aiosqlite.Row
-        return db
+        async with db:
+            await db.execute("PRAGMA foreign_keys=ON")
+            yield db
 
     async def init(self):
         async with self.connect() as db:
