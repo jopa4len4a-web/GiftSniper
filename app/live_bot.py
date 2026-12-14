@@ -36,10 +36,27 @@ def admin(user_id: int) -> bool:
 
 
 async def allowed(message: Message) -> bool:
+    if not message.from_user:
+        await message.answer("Не удалось определить пользователя.")
+        return False
+    if admin(message.from_user.id):
+        return True
+    username = message.from_user.username
+    if await db.has_access(message.from_user.id, username):
+        return True
+    await message.answer("Нет доступа. Попроси администратора выдать его.")
+    return False
+
+
+async def admin_only(message: Message) -> bool:
     if not message.from_user or not admin(message.from_user.id):
-        await message.answer("Нет доступа.")
+        await message.answer("Управлять доступом может только владелец.")
         return False
     return True
+
+
+def clean_username(value: str) -> str:
+    return value.strip().lstrip("@").lower()
 
 
 async def send_long(bot: Bot, chat_id: int, value: str):
@@ -128,9 +145,111 @@ async def start(message: Message):
         "и всех доступных страниц объявлений resale.\n"
         f"Каталог: {overview['gift_types']} типов\n"
         f"Объявления: {overview['market_listings']}\n\n"
-        "Сначала подключи собственный аккаунт через локальную консоль.",
+        "Доступ: владелец, пользователи с разрешением или все — если владелец открыл общий доступ.",
         reply_markup=menu(),
     )
+
+
+
+@dp.message(Command("access_public"))
+async def public_access_cmd(message: Message):
+    if not await admin_only(message):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2 or parts[1].lower() not in {"on", "off"}:
+        enabled = await db.public_access_enabled()
+        await message.answer(
+            f"Доступ всем сейчас: {'открыт' if enabled else 'закрыт'}\\n"
+            "Использование: /access_public on или /access_public off"
+        )
+        return
+    enabled = parts[1].lower() == "on"
+    await db.set_public_access(enabled)
+    await message.answer(
+        "Доступ всем открыт. Любой пользователь сможет пользоваться ботом."
+        if enabled else
+        "Общий доступ закрыт. Доступ останется только у владельца и выданных пользователей."
+    )
+
+
+@dp.message(Command("grant"))
+async def grant_access_cmd(message: Message, bot: Bot):
+    if not await admin_only(message):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2 or not parts[1].strip().startswith("@"):
+        await message.answer("Формат: /grant @username")
+        return
+    username = clean_username(parts[1])
+    if not username or len(username) > 32:
+        await message.answer("Некорректный username.")
+        return
+    try:
+        chat = await bot.get_chat("@" + username)
+        if chat.type != "private":
+            await message.answer("Нужен username личного Telegram-аккаунта.")
+            return
+        await db.grant_user(chat.id, chat.username or username)
+        await message.answer(
+            f"Доступ выдан @{chat.username or username}. "
+            f"ID: {chat.id}. Пользователь может открыть бота командой /start."
+        )
+    except Exception:
+        await db.grant_username(username)
+        await message.answer(
+            f"Username @{username} добавлен в список доступа. "
+            "Когда пользователь напишет боту, доступ будет проверен по username. "
+            "Если username изменится, доступ нужно выдать заново."
+        )
+
+
+@dp.message(Command("revoke"))
+async def revoke_access_cmd(message: Message):
+    if not await admin_only(message):
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2 or not parts[1].strip().startswith("@"):
+        await message.answer("Формат: /revoke @username")
+        return
+    username = clean_username(parts[1])
+    removed = await db.revoke_username(username)
+    # Also remove a resolved user entry with the same username.
+    users, _ = await db.access_list()
+    for row in users:
+        if (row["username"] or "").lower() == username:
+            await db.revoke_user(row["user_id"])
+            removed = True
+    await message.answer(
+        f"Доступ для @{username} отозван." if removed
+        else f"@{username} не найден в списке выданных доступов."
+    )
+
+
+@dp.message(Command("access"))
+async def access_list_cmd(message: Message):
+    if not await admin_only(message):
+        return
+    public = await db.public_access_enabled()
+    users, usernames = await db.access_list()
+    lines = [
+        f"Общий доступ: {'открыт' if public else 'закрыт'}",
+        "Выданные доступы:"
+    ]
+    lines.extend(
+        f"• @{row['username'] or 'без username'} (ID {row['user_id']})"
+        for row in users
+    )
+    known_ids = {row["username"].lower() for row in users if row["username"]}
+    lines.extend(
+        f"• @{row['username']} (по username)"
+        for row in usernames if row["username"].lower() not in known_ids
+    )
+    if len(lines) == 2:
+        lines.append("Пока никому не выдан.")
+    lines.append(
+        "\\nКоманды: /access_public on|off, /grant @username, /revoke @username"
+    )
+    await message.answer("\\n".join(lines))
 
 
 @dp.message(Command("account"))
@@ -255,7 +374,9 @@ async def history_cmd(message: Message):
 @dp.callback_query(F.data.in_({"market", "floor", "catalog", "account", "enable", "disable", "history", "stats"}))
 async def buttons(call: CallbackQuery, bot: Bot):
     global monitor_enabled, monitor_task
-    if not admin(call.from_user.id):
+    if not admin(call.from_user.id) and not await db.has_access(
+        call.from_user.id, call.from_user.username
+    ):
         await call.answer("Нет доступа", show_alert=True)
         return
     chat_id = call.message.chat.id if call.message else call.from_user.id
