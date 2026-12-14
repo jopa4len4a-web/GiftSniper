@@ -53,6 +53,29 @@ def _gift_title(gift) -> str:
     return str(alt or f"Gift {getattr(gift, 'id', 'unknown')}")
 
 
+
+
+
+def _matches_live_listing(listing, response) -> bool:
+    """Return true only when Telegram still exposes this slug at the same Stars price."""
+    gift = getattr(response, "gift", None)
+    if gift is None:
+        return False
+    expected_slug = str(listing.get("slug") or "").strip()
+    current_slug = str(getattr(gift, "slug", "") or "").strip()
+    current_price = _stars_price(gift)
+    if not expected_slug or current_slug != expected_slug or current_price is None:
+        return False
+    try:
+        import math
+        return math.isclose(
+            float(current_price), float(listing["price"]),
+            rel_tol=0.0, abs_tol=0.000001,
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 class TelegramMarketplace:
     """Read-only MTProto marketplace collector. No payment or mutation methods."""
 
@@ -168,5 +191,34 @@ class TelegramMarketplace:
                 gift_types=len(gift_types), listings=listings, pages=pages,
                 catalog=gift_types
             )
+        finally:
+            await self.disconnect()
+
+
+    async def verify_listings_current(self, listings) -> set[int]:
+        """Recheck candidate resale slugs against Telegram immediately before alerting."""
+        await self.connect()
+        verified: set[int] = set()
+        try:
+            for listing in listings:
+                slug = str(listing.get("slug") or "").strip()
+                listing_id = listing.get("id")
+                if not slug or listing_id is None:
+                    continue
+                while True:
+                    try:
+                        response = await self.client(
+                            functions.payments.GetUniqueStarGiftRequest(slug=slug)
+                        )
+                        if _matches_live_listing(listing, response):
+                            verified.add(int(listing_id))
+                        break
+                    except FloodWaitError as exc:
+                        await asyncio.sleep(exc.seconds + 1)
+                    except Exception:
+                        # Fail closed: an API error must never become a stale alert.
+                        break
+                await asyncio.sleep(0.1)
+            return verified
         finally:
             await self.disconnect()
