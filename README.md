@@ -1,49 +1,85 @@
 # GiftSniper
 
-Telegram Gifts market-monitoring bot. Current build is **read-only / dry-run**:
-- Telegram control panel with start/stop, scan, Floor, statistics and history;
-- exact grouping by model + background + symbol;
-- configurable discount threshold;
-- SQLite persistence and Docker deployment;
-- manual public-listing snapshots with duplicate URL updates;
-- periodic scanning of the local dataset.
+Telegram Gifts marketplace reader and price analytics bot.
 
-## Important limits
+## What it does
 
-This build does not buy gifts, transfer Stars, log into user accounts, or ask for Telegram login codes / 2FA passwords. It does not collect private profile data or track private users.
+- Reads the Telegram collectible gift catalog through MTProto.
+- Automatically iterates every gift type returned by Telegram.
+- For gift types with resale availability, reads all pages of resale listings, sorted by Stars price.
+- Extracts model, backdrop and pattern attributes from each collectible.
+- Stores the current marketplace snapshot in SQLite.
+- Calculates a separate Floor for each exact model + backdrop + pattern combination.
+- Tracks price deviations, history and scan statistics.
+- Runs periodic read-only refreshes and sends notifications.
+- Preserves the database and Telegram session in the persistent `/app/data` volume.
 
-There is no verified live Marketplace feed wired in yet. Telegram's public Bot API does not expose a complete Marketplace listings feed, so this version does not pretend manual snapshots are live marketplace data. A read-only adapter can be added when a permitted and reliable source is confirmed.
+This application is read-only. It does not create invoices, purchase gifts, transfer Stars, change listings, or mutate Telegram accounts.
 
-The calculated group Floor is the lowest price currently stored for the exact attribute combination. Potential deals compare each listing against the cheapest *other* listing in that same group. One listing alone is never labelled a deal.
+## Telegram API behavior
 
-## Setup
+The resale endpoint is a user-only MTProto method. The Bot API alone cannot retrieve the complete collectible resale marketplace. The collector uses Telegram's `payments.getStarGifts` and `payments.getResaleStarGifts` methods.
 
-1. Create a bot using BotFather.
-2. Copy `.env.example` to `.env`.
-3. Set `BOT_TOKEN` and your numeric Telegram `ADMIN_ID`.
-4. Deploy with Docker Compose or run locally:
+The catalog contains all gift types returned by Telegram. Live resale rows exist only for gifts that Telegram reports as available for resale. Telegram may return incomplete/empty data, apply FloodWait, or change its API schema; the bot reports errors instead of fabricating prices.
 
-```bash
-pip install -r requirements.txt
-python -m app
-```
+## Environment
 
-For BotHost, deploy the repository as a Docker project and keep `/app/data` on a persistent volume.
+Required:
+- `BOT_TOKEN`
+- `ADMIN_ID`
+
+For live Marketplace access:
+- `TG_API_ID`
+- `TG_API_HASH`
+- `TG_SESSION_PATH=/app/data/telegram_userbot`
+
+Optional:
+- `DB_PATH=/app/data/giftsniper.db`
+- `DEFAULT_THRESHOLD_PERCENT=10`
+- `MARKET_SYNC_INTERVAL_SECONDS=300`
+
+## First-time setup on BotHost
+
+1. Set all environment variables above in the BotHost project settings.
+2. Rebuild the Docker image and start the container.
+3. Open the container console and run:
+
+   `python -m app.account_setup`
+
+4. Complete authorization in that console. The phone number, login code and 2FA password are entered locally; the bot never asks for them in Telegram chat.
+5. The session file is stored in `/app/data`. Keep that volume private and persistent. Never publish or send the `.session` file.
+6. Open the bot and use `/market` for the first import, then enable monitoring from the menu.
+
+If BotHost does not provide an interactive container console, the session setup cannot be completed through bot chat. Do not send login codes or session files to the bot; use a trusted local environment instead.
 
 ## Commands
 
 - `/start` — control panel
-- `/status` — status and counters
-- `/threshold 10` — alert threshold in percent
-- `/add model|background|symbol|price|url` — add/update a listing snapshot
-- `/list` — list active snapshots with IDs
-- `/remove ID` — deactivate a snapshot
-- `/scan` — scan now
+- `/account` — account/session status
+- `/market` — refresh the complete available resale catalog
+- `/scan` — refresh Marketplace and calculate Floor/deviations
+- `/floor` — show current Floor groups
+- `/catalog` — list gift types discovered from Telegram
+- `/threshold 10` — set minimum deviation percentage
+- `/status` — service statistics
 - `/history` — alert history
 
-Example:
-```
-/add Onyx|Midnight|Star|850|https://t.me/example
+## Data model
+
+A market variant is grouped by:
+- gift type ID
+- model
+- backdrop
+- pattern
+
+The public display labels are model / background / symbol. A Floor is calculated only from currently collected resale listings in the same exact group. If there are no listings for a group, no Floor is shown.
+
+## Development
+
+```bash
+pip install -r requirements.txt
+python -m compileall -q app tests
+python -m unittest discover -s tests -v
 ```
 
-Database: `data/giftsniper.db`. Mount this directory persistently to avoid losing data on redeploy.
+GitHub Actions runs compilation and regression tests on every push and pull request.
