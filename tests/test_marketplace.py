@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from app.db import Database
-from app.marketplace import _attribute_names, _stars_price
+from app.marketplace import _attribute_names, _matches_live_listing, _stars_price
 
 
 class Model:
@@ -32,6 +32,38 @@ class MarketplaceParserTests(unittest.TestCase):
             _attribute_names(gift),
             ("Model X", "Blue", "Star"),
         )
+
+
+    def test_listing_verification_requires_same_slug_and_price(self):
+        listing = {"id": 5, "slug": "gift-5", "price": 125}
+        current = SimpleNamespace(
+            gift=SimpleNamespace(
+                slug="gift-5",
+                resell_amount=[SimpleNamespace(amount=125, nanos=0)],
+            )
+        )
+        self.assertTrue(_matches_live_listing(listing, current))
+
+        changed_price = SimpleNamespace(
+            gift=SimpleNamespace(
+                slug="gift-5",
+                resell_amount=[SimpleNamespace(amount=126, nanos=0)],
+            )
+        )
+        self.assertFalse(_matches_live_listing(listing, changed_price))
+
+        different_slug = SimpleNamespace(
+            gift=SimpleNamespace(
+                slug="gift-6",
+                resell_amount=[SimpleNamespace(amount=125, nanos=0)],
+            )
+        )
+        self.assertFalse(_matches_live_listing(listing, different_slug))
+
+        no_longer_listed = SimpleNamespace(
+            gift=SimpleNamespace(slug="gift-5", resell_amount=None)
+        )
+        self.assertFalse(_matches_live_listing(listing, no_longer_listed))
 
 
 class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
