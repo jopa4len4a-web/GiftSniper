@@ -14,7 +14,7 @@ Telegram Gifts marketplace reader and price analytics bot.
 - Runs periodic read-only refreshes and sends notifications.
 - Preserves the database and Telegram session in the persistent `/app/data` volume.
 
-This application does not make real purchases, create invoices, transfer Stars, change listings, or mutate Telegram accounts. Its optional paper mode records simulated purchases against a virtual Stars balance only.
+This application is read-only and does not initiate payments or mutate Telegram accounts.
 
 ## Telegram API behavior
 
@@ -77,12 +77,11 @@ The optional `/link` flow only verifies that a Telegram account belongs to the r
 
 The StringSession is a bearer credential: anyone who obtains it may be able to access the Telegram account. Never paste it into this chat, send it to a bot, commit it to Git, or include it in logs. The collector is read-only and does not execute purchases or transfer Stars. The server uses one owner-configured session; the optional `/link` flow does not turn every linked user's account into a separate data source.
 
-Monitoring preferences, notification history and virtual simulation balances are per-user. The Marketplace snapshot is shared.
+Monitoring preferences and notification history are per-user. The Marketplace snapshot is shared.
 The manual purchase watchlist is also per-user. A candidate is rechecked through
 `payments.getUniqueStarGift` before it is added; the saved maximum price is a
 target for manual follow-up. The bot does not execute purchases or payment
-requests. The Balance panel displays only the configurable virtual Paper
-Balance and never claims to read the user's real Telegram Stars balance.
+requests. The `/balance` command explains that the ordinary Bot API cannot read a user's personal Telegram Stars balance.
 
 ## Commands
 
@@ -97,12 +96,8 @@ Balance and never claims to read the user's real Telegram Stars balance.
 - `/threshold 10` — set minimum deviation percentage
 - `/status` — service statistics
 - `/history` — per-user alert history
-- `/paper` — virtual balance and paper-mode status
-- `/paper_budget 1000` — set a virtual Stars balance
-- `/paper_auto on|off` — enable or disable simulated automatic buys (no real Stars are spent)
-- `/paper_history` — simulated purchase history
 - `/queue` — personal manual purchase watchlist; adding a lot rechecks its live Telegram price
-- `/balance` — virtual Paper Balance (not the real Telegram Stars balance)
+- `/balance` — explains why the personal Stars balance is unavailable through Bot API
 - `/access` — list access grants (owner only)
 - `/access_public on` / `/access_public off` — enable or disable public access (owner only)
 - `/grant @username` — grant access to a Telegram username (owner only)
