@@ -23,7 +23,7 @@ def menu():
         [InlineKeyboardButton(text="Marketplace: обновить", callback_data="market"),
          InlineKeyboardButton(text="Floor", callback_data="floor")],
         [InlineKeyboardButton(text="Каталог подарков", callback_data="catalog"),
-         InlineKeyboardButton(text="Аккаунт", callback_data="account")],
+         InlineKeyboardButton(text="Подключить аккаунт", callback_data="account")],
         [InlineKeyboardButton(text="Запустить мониторинг", callback_data="enable"),
          InlineKeyboardButton(text="Остановить", callback_data="disable")],
         [InlineKeyboardButton(text="История", callback_data="history"),
@@ -252,19 +252,63 @@ async def access_list_cmd(message: Message):
     await message.answer("\\n".join(lines))
 
 
+
+@dp.message(Command("link"))
+async def link_account_cmd(message: Message):
+    if not await allowed(message):
+        return
+    token = secrets.token_urlsafe(24)
+    await db.create_account_link_token(message.from_user.id, token, int(time.time()) + 600)
+    await message.answer(
+        "Одноразовый код привязки (действует 10 минут):\\n"
+        f"<code>{token}</code>\\n\\n"
+        "На своём компьютере запусти:\\n"
+        "<code>python -m app.companion --bot @ИМЯ_БОТА --token КОД</code>\\n"
+        "Подставь username этого бота и выданный код. Авторизация и сессия останутся на твоём устройстве.",
+        parse_mode="HTML",
+    )
+
+
+@dp.message(Command("link_confirm"))
+async def link_confirm_cmd(message: Message):
+    if not message.from_user:
+        return
+    parts = (message.text or "").split(maxsplit=1)
+    if len(parts) != 2 or len(parts[1].strip()) < 20:
+        await message.answer("Некорректный код привязки.")
+        return
+    linked_user = await db.confirm_account_link(
+        parts[1].strip(), message.from_user.id, message.from_user.username
+    )
+    if linked_user is None:
+        await message.answer("Код недействителен, истёк или создан для другого Telegram-аккаунта. Запроси новый через /link.")
+        return
+    await message.answer(
+        "Аккаунт подтверждён и привязан. Код входа, пароль и файл сессии бот не получал."
+    )
+
+
+@dp.message(Command("unlink"))
+async def unlink_account_cmd(message: Message):
+    if not await allowed(message):
+        return
+    await db.unlink_account(message.from_user.id)
+    await message.answer("Привязка удалена. Локальный файл сессии на твоём устройстве не затронут.")
+
+
 @dp.message(Command("account"))
 async def account_status(message: Message):
     if not await allowed(message):
         return
-    session_file = Path(config.tg_session_path + ".session")
-    configured = bool(config.tg_api_id and config.tg_api_hash)
-    await message.answer(
-        f"API credentials: {'заданы' if configured else 'не заданы'}\n"
-        f"Файл сессии: {'найден' if session_file.exists() else 'не найден'}\n"
-        "Локальное подключение: python -m app.account_setup\n"
-        "Код и пароль вводятся только в консоли. Не отправляй файл .session никому."
-    )
-
+    linked = await db.linked_account(message.from_user.id)
+    if linked:
+        await message.answer(
+            f"Статус: привязан\\nTelegram ID: {linked['telegram_user_id']}\\n"
+            f"Username: @{linked['username'] or 'не задан'}\\nКоманда отключения: /unlink"
+        )
+    else:
+        await message.answer("Статус: не привязан. Нажми «Подключить аккаунт» или отправь /link.")
+    
 
 @dp.message(Command("market"))
 async def market_cmd(message: Message, bot: Bot):
@@ -399,12 +443,25 @@ async def buttons(call: CallbackQuery, bot: Bot):
                 [f"• {r['title']} — resale {r['resale_count']}" for r in rows]
             ) if rows else "Каталог пуст. Сначала обнови Marketplace.")
         elif call.data == "account":
-            session = Path(config.tg_session_path + ".session").exists()
-            await bot.send_message(
-                chat_id,
-                f"Сессия: {'найдена' if session else 'не найдена'}. "
-                "Локальная авторизация: python -m app.account_setup"
-            )
+            linked = await db.linked_account(call.from_user.id)
+            if linked:
+                await bot.send_message(
+                    chat_id,
+                    f"Привязан: @{linked['username'] or 'без username'} "
+                    f"(ID {linked['telegram_user_id']}).\\nОтключить: /unlink"
+                )
+            else:
+                token = secrets.token_urlsafe(24)
+                await db.create_account_link_token(call.from_user.id, token, int(time.time()) + 600)
+                await bot.send_message(
+                    chat_id,
+                    "Одноразовый код на 10 минут:\\n"
+                    f"<code>{token}</code>\\n\\n"
+                    "На своём компьютере запусти:\\n"
+                    "<code>python -m app.companion --bot @ИМЯ_БОТА --token КОД</code>\\n"
+                    "Подставь username бота и этот код. Сессия останется локально.",
+                    parse_mode="HTML",
+                )
         elif call.data == "enable":
             if not monitor_enabled:
                 monitor_enabled = True
