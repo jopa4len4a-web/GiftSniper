@@ -151,21 +151,21 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
             alerts.append((row, reference, discount))
     if alerts:
         lines.append(
-            f"\\nНовые ценовые отклонения: {len(alerts)}. "
+            f"\nНовые ценовые отклонения: {len(alerts)}. "
             "Для каждого объявления доступна отдельная проверка текущей цены."
         )
     elif not quiet:
-        lines.append("\\nНовых ценовых отклонений нет.")
+        lines.append("\nНовых ценовых отклонений нет.")
 
     if not quiet:
-        await send_long(bot, chat_id, "\\n".join(lines))
+        await send_long(bot, chat_id, "\n".join(lines))
     if alerts:
         for row, reference, discount in alerts:
             await bot.send_message(
                 chat_id,
-                f"{row['model']} / {row['background']} / {row['symbol']}\\n"
+                f"{row['model']} / {row['background']} / {row['symbol']}\n"
                 f"Цена снимка: {row['price']:g} Stars; "
-                f"ниже альтернативы на {discount:.1f}%\\n{row['url']}\\n\\n"
+                f"ниже альтернативы на {discount:.1f}%\n{row['url']}\n\n"
                 "Перед тем как открывать объявление, проверь актуальную цену:",
                 reply_markup=price_check_keyboard(row["id"]),
                 disable_web_page_preview=True,
@@ -648,7 +648,7 @@ async def pricecheck_listing(call: CallbackQuery):
     else:
         await call.message.answer(
             f"Цена изменилась: в снимке было {previous_price:g} Stars, "
-            f"сейчас Telegram возвращает {current_price:g} Stars.\\n"
+            f"сейчас Telegram возвращает {current_price:g} Stars.\n"
             "Не ориентируйся на прежнюю сумму. Это только проверка цены; "
             "покупка не выполняется."
         )
