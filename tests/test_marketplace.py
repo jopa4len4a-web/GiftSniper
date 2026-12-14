@@ -196,6 +196,31 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(overview["market_listings"], 1)
 
 
+    async def test_market_listing_lookup_returns_only_active_telegram_rows(self):
+        await self.db.add_listing(
+            "Manual Model", "Blue", "Star", 10, "https://example.com/manual"
+        )
+        catalog = [{
+            "gift_id": 101, "title": "Gift Type", "base_price": 50,
+            "resale_count": 1, "variants": [],
+        }]
+        listing = {
+            "gift_id": 101, "gift_num": 7, "slug": "gift-7",
+            "model": "Live Model", "background": "Blue", "symbol": "Star",
+            "price": 125, "url": "https://t.me/nft/gift-7",
+            "market_key": "101|live model|blue|star",
+        }
+        await self.db.sync_market_snapshot(catalog, [listing])
+        rows = await self.db.market_active()
+        live_id = rows[0]["id"]
+
+        found = await self.db.market_listing_by_id(live_id)
+        self.assertEqual(found["slug"], "gift-7")
+        self.assertIsNone(await self.db.market_listing_by_id(999999))
+
+        await self.db.deactivate(live_id)
+        self.assertIsNone(await self.db.market_listing_by_id(live_id))
+
     async def test_market_active_excludes_manual_rows(self):
         await self.db.add_listing(
             "Manual Model", "Blue", "Star", 1, "https://example.com/manual"
