@@ -87,6 +87,18 @@ class DatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rows[0]["model"], "Model B")
         self.assertEqual(rows[0]["price"], 80)
 
+    async def test_user_alert_deduplication_under_concurrency(self):
+        await self.db.add_listing(
+            "Model", "Blue", "Star", 125, "https://example.com/concurrent"
+        )
+        listing = (await self.db.all_active())[0]
+        results = await asyncio.gather(*[
+            self.db.add_user_alert_once(7001, listing["id"], 150, 16.6)
+            for _ in range(10)
+        ])
+        self.assertEqual(sum(bool(value) for value in results), 1)
+        self.assertEqual(len(await self.db.history_for_user(7001)), 1)
+
     async def test_database_crud_and_reopen(self):
         await self.db.add_listing("Model", "Blue", "Star", 125, "https://example.com/1")
         rows = await self.db.all_active()
