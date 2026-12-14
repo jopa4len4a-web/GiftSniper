@@ -118,7 +118,7 @@ class TelegramMarketplace:
         if not config.tg_api_id or not config.tg_api_hash:
             raise RuntimeError("Не заданы TG_API_ID и TG_API_HASH.")
         self.client = TelegramClient(
-            config.tg_session_path, config.tg_api_id, config.tg_api_hash
+            load_session(), config.tg_api_id, config.tg_api_hash
         )
 
     async def connect(self):
