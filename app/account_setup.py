@@ -1,5 +1,4 @@
 import asyncio
-import os
 import sys
 from pathlib import Path
 
@@ -43,14 +42,11 @@ async def main():
             try:
                 await login.wait(timeout=120)
             except SessionPasswordNeededError:
-                password = os.getenv("TG_2FA_PASSWORD", "")
-                if not password:
-                    raise SystemExit(
-                        "Для аккаунта включена 2FA. Добавь пароль как временную "
-                        "защищённую переменную TG_2FA_PASSWORD в BotHost, затем повтори вход. "
-                        "Удали переменную сразу после успешной авторизации."
-                    )
-                await client.sign_in(password=password)
+                raise SystemExit(
+                    "Этот аккаунт не поддерживается: включена двухэтапная "
+                    "аутентификация (2FA). GiftSniper не обслуживает аккаунты с 2FA. "
+                    "Пароль не запрашивался и не сохранялся."
+                )
 
         me = await client.get_me()
         path = save_session(client.session)
