@@ -6,7 +6,8 @@ from typing import Any
 from telethon import TelegramClient, functions
 from telethon.errors import FloodWaitError
 
-from app.config import config\nfrom app.session_store import load_session
+from app.config import config
+from app.session_store import load_session
 
 
 @dataclass
