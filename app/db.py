@@ -86,6 +86,18 @@ class Database:
                 UNIQUE(listing_id),
                 FOREIGN KEY(listing_id) REFERENCES listings(id)
             );
+            CREATE TABLE IF NOT EXISTS user_alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                listing_id INTEGER NOT NULL,
+                reference_floor REAL NOT NULL,
+                discount_percent REAL NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, listing_id),
+                FOREIGN KEY(listing_id) REFERENCES listings(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_user_alerts_user
+              ON user_alerts(user_id, id DESC);
             CREATE TABLE IF NOT EXISTS scan_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 listings_count INTEGER NOT NULL,
@@ -299,6 +311,16 @@ class Database:
               INSERT OR IGNORE INTO alerts(listing_id,reference_floor,discount_percent)
               VALUES(?,?,?)
             """, (listing_id, floor, discount))
+            await db.commit()
+            return cur.rowcount == 1
+
+    async def add_user_alert_once(self, user_id, listing_id, floor, discount):
+        async with self.connect() as db:
+            cur = await db.execute("""
+                INSERT OR IGNORE INTO user_alerts(
+                    user_id,listing_id,reference_floor,discount_percent
+                ) VALUES(?,?,?,?)
+            """, (int(user_id), int(listing_id), float(floor), float(discount)))
             await db.commit()
             return cur.rowcount == 1
 
