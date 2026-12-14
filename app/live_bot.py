@@ -121,8 +121,8 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
     ]
     if floors:
         lines.append("\nFloor (модель / фон / символ):")
-        for (model, background, symbol), price in sorted(floors.items()):
-            lines.append(f"• {model} / {background} / {symbol}: {price:g} Stars")
+        for (gift_id, model, background, symbol), price in sorted(floors.items(), key=lambda item: (item[0][0] or 0, *item[0][1:])):
+            lines.append(f"Gift ID {gift_id if gift_id is not None else 'unknown'} — {model} / {background} / {symbol}: {price:g} Stars")
     alerts = []
     paper_events = []
     for row, reference, discount in deals:
@@ -386,7 +386,7 @@ async def floor_cmd(message: Message):
     if not floors:
         await message.answer("Нет данных. Выполни /market после подключения аккаунта.")
         return
-    lines = [f"{m} / {b} / {s}: {p:g} Stars" for (m, b, s), p in sorted(floors.items())]
+    lines = [f"Gift ID {gift_id if gift_id is not None else 'unknown'} — {m} / {b} / {s}: {p:g} Stars" for (gift_id, m, b, s), p in sorted(floors.items(), key=lambda item: (item[0][0] or 0, *item[0][1:]))]
     await send_long(message.bot, message.chat.id, "Floor:\n" + "\n".join(lines))
 
 
@@ -550,8 +550,8 @@ async def buttons(call: CallbackQuery, bot: Bot):
                 await bot.send_message(chat_id, "Нет данных. Сначала обнови Marketplace.")
             else:
                 await send_long(bot, chat_id, "\n".join(
-                    f"{m} / {b} / {s}: {p:g} Stars"
-                    for (m, b, s), p in sorted(floors.items())
+                    f"Gift ID {gift_id if gift_id is not None else 'unknown'} — {m} / {b} / {s}: {p:g} Stars"
+                    for (gift_id, m, b, s), p in sorted(floors.items(), key=lambda item: (item[0][0] or 0, *item[0][1:]))
                 ))
         elif call.data == "catalog":
             rows = await db.gift_type_list(100)
