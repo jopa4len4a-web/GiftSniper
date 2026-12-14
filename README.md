@@ -18,7 +18,7 @@ This application is read-only. It does not create invoices, purchase gifts, tran
 
 ## Telegram API behavior
 
-The resale endpoint is a user-only MTProto method. The Bot API alone cannot retrieve the complete collectible resale marketplace. The collector uses Telegram's `payments.getStarGifts` and `payments.getResaleStarGifts` methods. The account-link flow verifies ownership only; it does not upload the linked user's session or yet route per-user marketplace scans through that session.
+The resale endpoint is a user-only MTProto method. The Bot API alone cannot retrieve the complete collectible resale marketplace. The collector uses Telegram's `payments.getStarGifts` and `payments.getResaleStarGifts` methods. The account-link flow verifies ownership only; it never uploads the linked user's session. The Android helper stores the Telethon session locally on the owner's phone. Per-user marketplace collection is not yet routed through linked sessions; the current server collector continues to use the host's configured session.
 
 The catalog contains all gift types returned by Telegram. Live resale rows exist only for gifts that Telegram reports as available for resale. Telegram may return incomplete/empty data, apply FloodWait, or change its API schema; the bot reports errors instead of fabricating prices.
 
@@ -38,6 +38,22 @@ Optional:
 - `DEFAULT_THRESHOLD_PERCENT=10`
 - `MARKET_SYNC_INTERVAL_SECONDS=300`
 
+## Connect a personal Telegram account from Android
+
+The account owner can verify and link their own Telegram account without sending login credentials to the bot:
+
+1. Install **Termux** from its official F-Droid/GitHub distribution.
+2. In Termux, install Python and Git: `pkg update && pkg install python git -y`.
+3. Clone this repository and install dependencies: `git clone https://github.com/jopa4len4a-web/GiftSniper.git && cd GiftSniper && pip install -r requirements.txt`.
+4. Run `python android_companion.py`.
+5. Enter the Telegram API ID and API Hash from `my.telegram.org`, the bot username, and the one-time token from `/link`.
+6. Enter the phone number and login code in the local Termux prompt. If Telegram asks for the 2-step verification password, enter it there.
+7. The helper sends only `/link_confirm TOKEN` from the authorized account. The Telethon session stays under `~/.giftsniper/` on that phone.
+
+Do not upload, send, or share the generated `.session` file. The bot stores only the Telegram account ID, username, and link status. Unlink with `/unlink`; this does not delete the local session.
+
+**Important:** this link currently verifies account ownership. It does not yet make the BotHost process use that phone's local session for Marketplace collection. The existing server-side collector still uses the host session configured below.
+
 ## First-time setup on BotHost
 
 1. Set all environment variables above in the BotHost project settings.
@@ -55,7 +71,9 @@ Never send login codes, 2FA passwords, QR-login approvals, or `.session` files t
 ## Commands
 
 - `/start` — control panel
-- `/account` — linked-account status\n- `/link` — create a one-time account-link code\n- `/unlink` — remove the link without deleting the local session
+- `/account` — linked-account status
+- `/link` — create a one-time account-link code
+- `/unlink` — remove the link without deleting the local session
 - `/market` — refresh the complete available resale catalog
 - `/scan` — refresh Marketplace and calculate Floor/deviations
 - `/floor` — show current Floor groups
