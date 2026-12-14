@@ -28,7 +28,7 @@ def menu():
         [InlineKeyboardButton(text="Marketplace: обновить", callback_data="market"),
          InlineKeyboardButton(text="Floor", callback_data="floor")],
         [InlineKeyboardButton(text="Каталог подарков", callback_data="catalog"),
-         InlineKeyboardButton(text="Аккаунт и сессия", callback_data="account")],
+         InlineKeyboardButton(text="Сессия Marketplace", callback_data="account")],
         [InlineKeyboardButton(text="Запустить мониторинг", callback_data="enable"),
          InlineKeyboardButton(text="Остановить", callback_data="disable")],
         [InlineKeyboardButton(text="История", callback_data="history"),
@@ -335,17 +335,26 @@ async def unlink_account_cmd(message: Message):
 async def account_status(message: Message):
     if not await allowed(message):
         return
+    session = Path(config.tg_session_path + ".session").exists()
     linked = await db.linked_account(message.from_user.id)
+    text = (
+        "Marketplace MTProto: " + ("сессия найдена" if session else "сессия не найдена") + "\n"
+        f"Файл: {config.tg_session_path}.session\n"
+        "Сбор выполняется одной серверной сессией владельца.\n"
+        "Привязка через /link не переключает источник данных."
+    )
     if linked:
-        await message.answer(
-            f"Статус: привязан\nTelegram ID: {linked['telegram_user_id']}\n"
-            f"Username: @{linked['username'] or 'не задан'}\n"
-            "Это проверка личности, а не подключение MTProto-сессии.\n"
-            "Marketplace использует серверную TG_SESSION_PATH.\nКоманда отключения: /unlink"
+        text += (
+            f"\nПроверенный аккаунт: @{linked['username'] or 'без username'} "
+            f"(ID {linked['telegram_user_id']})."
         )
-    else:
-        await message.answer("Статус: не привязан. Нажми «Аккаунт и сессия» или отправь /link.")
-    
+    if not session:
+        text += (
+            "\nВладелец должен задать TG_API_ID и TG_API_HASH, затем выполнить "
+            "python -m app.account_setup в консоли BotHost."
+        )
+    await message.answer(text)
+
 
 @dp.message(Command("market"))
 async def market_cmd(message: Message, bot: Bot):
@@ -550,24 +559,14 @@ async def buttons(call: CallbackQuery, bot: Bot):
                 [f"• {r['title']} — resale {r['resale_count']}" for r in rows]
             ) if rows else "Каталог пуст. Сначала обнови Marketplace.")
         elif call.data == "account":
-            linked = await db.linked_account(call.from_user.id)
-            if linked:
-                await bot.send_message(
-                    chat_id,
-                    f"Привязан: @{linked['username'] or 'без username'} "
-                    f"(ID {linked['telegram_user_id']}).\nОтключить: /unlink"
-                )
-            else:
-                token = secrets.token_urlsafe(24)
-                await db.create_account_link_token(call.from_user.id, token, int(time.time()) + 600)
-                await bot.send_message(
-                    chat_id,
-                    "Одноразовый код на 10 минут:\n"
-                    f"<code>{token}</code>\n\n"
-                    "Это проверка личности, а не передача сессии.\n"
-                    "Marketplace использует серверную сессию TG_SESSION_PATH.",
-                    parse_mode="HTML",
-                )
+            session = Path(config.tg_session_path + ".session").exists()
+            await bot.send_message(
+                chat_id,
+                "Marketplace MTProto: " + ("сессия найдена" if session else "сессия не найдена") + "\n"
+                f"Файл: {config.tg_session_path}.session\n"
+                "Для настройки владелец выполняет python -m app.account_setup "
+                "в консоли BotHost. Команда /link только подтверждает личность."
+            )
         elif call.data == "enable":
             task = monitor_tasks.get(call.from_user.id)
             if task is None or task.done():
