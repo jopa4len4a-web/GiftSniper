@@ -4,21 +4,27 @@ import sys
 from pathlib import Path
 
 import qrcode
-from telethon import TelegramClient\nfrom telethon.sessions import StringSession
+from telethon import TelegramClient
+from telethon.sessions import StringSession
 from telethon.errors import SessionPasswordNeededError
 
-from app.config import config\nfrom app.session_store import save_session
+from app.config import config
+from app.session_store import save_session
 
 
 def _print_login_qr(url: str) -> None:
     qr = qrcode.QRCode(border=2)
     qr.add_data(url)
     qr.make(fit=True)
-    print("\nОткрой Telegram на ДРУГОМ устройстве:", flush=True)
+    print("
+Открой Telegram на ДРУГОМ устройстве:", flush=True)
     print("Настройки → Устройства → Подключить устройство.", flush=True)
-    print("Отсканируй QR-код ниже. Не пересылай его другим людям.\n", flush=True)
+    print("Отсканируй QR-код ниже. Не пересылай его другим людям.
+", flush=True)
     qr.print_ascii(out=sys.stdout, invert=True)
-    print("\nQR-код действует ограниченное время. При истечении запусти команду повторно.\n", flush=True)
+    print("
+QR-код действует ограниченное время. При истечении запусти команду повторно.
+", flush=True)
 
 
 async def main():
