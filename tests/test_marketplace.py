@@ -225,6 +225,40 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
             "gift-7",
         )
 
+    async def test_purchase_watchlist_is_per_user_and_updates_target(self):
+        catalog = [{
+            "gift_id": 101, "title": "Gift Type", "base_price": 50,
+            "resale_count": 1, "variants": [],
+        }]
+        listing = {
+            "gift_id": 101, "gift_num": 7, "slug": "gift-7",
+            "model": "Live Model", "background": "Blue", "symbol": "Star",
+            "price": 125, "url": "https://t.me/nft/gift-7",
+            "market_key": "101|live model|blue|star",
+        }
+        await self.db.sync_market_snapshot(catalog, [listing])
+        listing_id = (await self.db.market_active())[0]["id"]
+
+        self.assertTrue(await self.db.add_purchase_watch(7, listing_id, 120))
+        self.assertTrue(await self.db.add_purchase_watch(7, listing_id, 115))
+        self.assertTrue(await self.db.add_purchase_watch(8, listing_id, 110))
+
+        user_seven = await self.db.purchase_watchlist(7)
+        user_eight = await self.db.purchase_watchlist(8)
+        self.assertEqual(len(user_seven), 1)
+        self.assertEqual(user_seven[0]["max_price"], 115)
+        self.assertEqual(user_eight[0]["max_price"], 110)
+        self.assertTrue(await self.db.remove_purchase_watch(7, user_seven[0]["watch_id"]))
+        self.assertEqual(await self.db.purchase_watchlist(7), [])
+        self.assertEqual(len(await self.db.purchase_watchlist(8)), 1)
+
+    async def test_purchase_watchlist_rejects_non_marketplace_listing(self):
+        await self.db.add_listing(
+            "Manual Model", "Blue", "Star", 10, "https://example.com/manual"
+        )
+        listing_id = (await self.db.all_active())[0]["id"]
+        self.assertFalse(await self.db.add_purchase_watch(7, listing_id, 9))
+
     async def test_market_active_excludes_manual_rows(self):
         await self.db.add_listing(
             "Manual Model", "Blue", "Star", 1, "https://example.com/manual"
