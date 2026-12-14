@@ -129,10 +129,10 @@ async def refresh_market_background(bot: Bot, chat_id: int):
         overview = await db.market_overview()
         await send_long(
             bot, chat_id,
-            "Marketplace обновлён из Telegram MTProto.\\n"
-            f"Типов подарков в каталоге: {overview['gift_types']}\\n"
-            f"Активных объявлений: {count}\\n"
-            f"Получено страниц: {result.pages}\\n"
+            "Marketplace обновлён из Telegram MTProto.\n"
+            f"Типов подарков в каталоге: {overview['gift_types']}\n"
+            f"Активных объявлений: {count}\n"
+            f"Получено страниц: {result.pages}\n"
             "Режим: только чтение; платежи и покупки отключены."
         )
     except Exception as exc:
@@ -151,9 +151,9 @@ async def start_market_refresh(bot: Bot, chat_id: int):
     overview = await db.market_overview()
     await bot.send_message(
         chat_id,
-        "Показываю последний сохранённый снимок и запускаю обновление в фоне.\\n"
+        "Показываю последний сохранённый снимок и запускаю обновление в фоне.\n"
         f"Сейчас в базе: {overview['gift_types']} типов подарков, "
-        f"{overview['market_listings']} объявлений.\\n"
+        f"{overview['market_listings']} объявлений.\n"
         "Полная загрузка каталога может занять время; бот останется доступен."
     )
     market_refresh_tasks[chat_id] = asyncio.create_task(
@@ -812,6 +812,8 @@ async def buttons(call: CallbackQuery, bot: Bot):
         await call.answer("Нет доступа", show_alert=True)
         return
     chat_id = call.message.chat.id if call.message else call.from_user.id
+    # Acknowledge the Telegram callback before doing any database or network work.
+    await call.answer()
     try:
         if call.data == "consent_link_no":
             await bot.send_message(chat_id, "Отказ принят. Привязка аккаунта не выполнялась.")
@@ -945,7 +947,6 @@ async def buttons(call: CallbackQuery, bot: Bot):
             )
     except Exception as exc:
         await bot.send_message(chat_id, f"Ошибка: {type(exc).__name__}: {exc}")
-    await call.answer()
 
 
 async def main():
