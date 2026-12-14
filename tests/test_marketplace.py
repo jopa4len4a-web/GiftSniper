@@ -93,7 +93,7 @@ class MarketplacePaginationTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(request.sort_by_price for request in client.requests))
         self.assertTrue(all(request.stars_only for request in client.requests))
 
-    async def test_repeated_offset_stops_instead_of_looping(self):
+    async def test_repeated_offset_aborts_instead_of_committing_partial_scan(self):
         class FakeClient:
             def __init__(self):
                 self.requests = []
@@ -103,11 +103,32 @@ class MarketplacePaginationTests(unittest.IsolatedAsyncioTestCase):
                 return SimpleNamespace(gifts=[], next_offset="same-cursor")
 
         client = FakeClient()
-        items, pages = await _fetch_resale_pages(client, 202)
+        with self.assertRaisesRegex(RuntimeError, "repeated a pagination cursor"):
+            await _fetch_resale_pages(client, 202)
 
-        self.assertEqual(items, [])
-        self.assertEqual(pages, 2)
         self.assertEqual(len(client.requests), 2)
+
+    async def test_page_limit_aborts_instead_of_returning_partial_scan(self):
+        from unittest.mock import patch
+        import app.marketplace as marketplace
+
+        class FakeClient:
+            def __init__(self):
+                self.requests = []
+
+            async def __call__(self, request):
+                self.requests.append(request)
+                return SimpleNamespace(
+                    gifts=[SimpleNamespace(id=len(self.requests))],
+                    next_offset=f"cursor-{len(self.requests)}",
+                )
+
+        client = FakeClient()
+        with patch.object(marketplace, "MAX_RESALE_PAGES", 1):
+            with self.assertRaisesRegex(RuntimeError, "exceeded the 1-page safety limit"):
+                await _fetch_resale_pages(client, 303)
+
+        self.assertEqual(len(client.requests), 1)
 
 
 class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
