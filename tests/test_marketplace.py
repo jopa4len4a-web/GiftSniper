@@ -4,7 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from app.db import Database
-from app.marketplace import _attribute_names, _fetch_resale_pages, _matches_live_listing, _stars_price
+from app.marketplace import _attribute_names, _fetch_resale_pages, _live_listing_price, _matches_live_listing, _stars_price
 
 
 class Model:
@@ -43,6 +43,23 @@ class MarketplaceParserTests(unittest.TestCase):
             ("Model X", "Blue", "Star"),
         )
 
+
+    def test_current_price_lookup_accepts_changed_price_but_requires_exact_slug(self):
+        current = SimpleNamespace(
+            gift=SimpleNamespace(
+                slug="gift-5",
+                resell_amount=[SimpleNamespace(amount=137, nanos=500_000_000)],
+            )
+        )
+        self.assertEqual(_live_listing_price("gift-5", current), 137.5)
+        self.assertIsNone(_live_listing_price("gift-6", current))
+        self.assertIsNone(_live_listing_price("", current))
+        self.assertIsNone(
+            _live_listing_price(
+                "gift-5",
+                SimpleNamespace(gift=SimpleNamespace(slug="gift-5", resell_amount=[])),
+            )
+        )
 
     def test_listing_verification_requires_same_slug_and_price(self):
         listing = {"id": 5, "slug": "gift-5", "price": 125}
