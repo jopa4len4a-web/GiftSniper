@@ -15,6 +15,19 @@ class AccountLinkTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.temp_dir.cleanup()
 
+    async def test_consent_is_per_user_scope_and_version(self):
+        self.assertFalse(await self.db.has_user_consent(12345, "identity_link", 1))
+        await self.db.record_user_consent(12345, "identity_link", 1)
+
+        self.assertTrue(await self.db.has_user_consent(12345, "identity_link", 1))
+        self.assertFalse(await self.db.has_user_consent(99999, "identity_link", 1))
+        self.assertFalse(await self.db.has_user_consent(12345, "other_scope", 1))
+        self.assertFalse(await self.db.has_user_consent(12345, "identity_link", 2))
+
+        # Repeated callback delivery must be idempotent.
+        await self.db.record_user_consent(12345, "identity_link", 1)
+        self.assertTrue(await self.db.has_user_consent(12345, "identity_link", 1))
+
     async def test_token_is_one_time_and_bound_to_requesting_user(self):
         await self.db.create_account_link_token(12345, "one-time-secret-token-123456", int(time.time()) + 600)
 
