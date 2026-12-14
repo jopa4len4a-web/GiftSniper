@@ -26,6 +26,16 @@ class MarketplaceParserTests(unittest.TestCase):
         )
         self.assertEqual(_stars_price(gift), 125.0)
 
+    def test_invalid_or_non_finite_prices_are_ignored(self):
+        for amount in ("not-a-number", float("nan"), float("inf"), -1):
+            gift = SimpleNamespace(
+                resell_amount=[SimpleNamespace(amount=amount, nanos=0)]
+            )
+            self.assertIsNone(_stars_price(gift))
+
+        missing = SimpleNamespace(resell_amount=[])
+        self.assertIsNone(_stars_price(missing))
+
     def test_attributes_are_mapped_to_marketplace_fields(self):
         gift = SimpleNamespace(attributes=[Model(), Backdrop(), Pattern()])
         self.assertEqual(
