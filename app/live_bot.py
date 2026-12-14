@@ -71,6 +71,15 @@ async def send_long(bot: Bot, chat_id: int, value: str):
         await bot.send_message(chat_id, part, disable_web_page_preview=True)
 
 
+def price_check_keyboard(listing_id: int):
+    return InlineKeyboardMarkup(inline_keyboard=[[
+        InlineKeyboardButton(
+            text="Проверить цену сейчас",
+            callback_data=f"pricecheck:{int(listing_id)}",
+        )
+    ]])
+
+
 async def sync_market(force: bool = True):
     # Serialize refreshes: simultaneous /market and /scan calls must not
     # overwrite each other's active snapshot.
@@ -139,20 +148,29 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
     for row, reference, discount in deals:
         await db.add_alert_once(row["id"], reference, discount)
         if await db.add_user_alert_once(recipient_id, row["id"], reference, discount):
-            alerts.append(
-                f"{row['model']} / {row['background']} / {row['symbol']}\n"
-                f"{row['price']:g} Stars; ниже альтернативы на {discount:.1f}%\n{row['url']}"
-            )
+            alerts.append((row, reference, discount))
     if alerts:
-        lines.append("\nНовые отклонения:\n" + "\n\n".join(alerts))
+        lines.append(
+            f"\\nНовые ценовые отклонения: {len(alerts)}. "
+            "Для каждого объявления доступна отдельная проверка текущей цены."
+        )
     elif not quiet:
-        lines.append("\nНовых ценовых отклонений нет.")
+        lines.append("\\nНовых ценовых отклонений нет.")
+
     if not quiet:
-        await send_long(bot, chat_id, "\n".join(lines))
-    elif alerts:
-        report = "GiftSniper — новые ценовые отклонения:\n\n"
-        report += "\n\n".join(alerts)
-        await send_long(bot, chat_id, report)
+        await send_long(bot, chat_id, "\\n".join(lines))
+    if alerts:
+        for row, reference, discount in alerts:
+            await bot.send_message(
+                chat_id,
+                f"{row['model']} / {row['background']} / {row['symbol']}\\n"
+                f"Цена снимка: {row['price']:g} Stars; "
+                f"ниже альтернативы на {discount:.1f}%\\n{row['url']}\\n\\n"
+                "Перед тем как открывать объявление, проверь актуальную цену:",
+                reply_markup=price_check_keyboard(row["id"]),
+                disable_web_page_preview=True,
+            )
+
 
 async def monitor(bot: Bot, chat_id: int, user_id: int):
     while True:
@@ -576,6 +594,64 @@ async def history_cmd(message: Message):
         for r in rows
     ]
     await send_long(message.bot, message.chat.id, "\n\n".join(lines))
+
+
+@dp.callback_query(F.data.startswith("pricecheck:"))
+async def pricecheck_listing(call: CallbackQuery):
+    if not admin(call.from_user.id) and not await db.has_access(
+        call.from_user.id, call.from_user.username
+    ):
+        await call.answer("Нет доступа", show_alert=True)
+        return
+
+    try:
+        listing_id = int((call.data or "").partition(":")[2])
+    except (TypeError, ValueError):
+        await call.answer("Некорректный ID объявления.", show_alert=True)
+        return
+
+    listing = await db.market_listing_by_id(listing_id)
+    if listing is None:
+        await call.answer(
+            "Объявление больше неактивно в текущем снимке.",
+            show_alert=True,
+        )
+        return
+
+    await call.answer("Запрашиваю актуальную цену у Telegram…")
+    try:
+        verifier = TelegramMarketplace()
+        async with market_api_lock:
+            current_price = await verifier.fetch_current_listing_price(
+                listing["slug"]
+            )
+    except Exception as exc:
+        await call.message.answer(
+            "Не удалось проверить цену в Telegram. Старую цену нельзя считать "
+            f"подтверждённой. Ошибка: {type(exc).__name__}."
+        )
+        return
+
+    if current_price is None:
+        await call.message.answer(
+            f"Объявление {listing['slug']} больше не доступно по этому адресу. "
+            "Старая цена не подтверждена."
+        )
+        return
+
+    previous_price = float(listing["price"])
+    if abs(current_price - previous_price) < 0.000001:
+        await call.message.answer(
+            f"Цена проверена через Telegram: {current_price:g} Stars. "
+            "Она совпадает со снимком. Это только проверка цены; покупка не выполняется."
+        )
+    else:
+        await call.message.answer(
+            f"Цена изменилась: в снимке было {previous_price:g} Stars, "
+            f"сейчас Telegram возвращает {current_price:g} Stars.\\n"
+            "Не ориентируйся на прежнюю сумму. Это только проверка цены; "
+            "покупка не выполняется."
+        )
 
 
 @dp.callback_query(F.data.in_({
