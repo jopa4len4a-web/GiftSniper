@@ -107,6 +107,19 @@ class Database:
                 UNIQUE(user_id, listing_id),
                 FOREIGN KEY(listing_id) REFERENCES listings(id)
             );
+            CREATE TABLE IF NOT EXISTS purchase_watchlist (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                listing_id INTEGER NOT NULL,
+                max_price REAL NOT NULL CHECK(max_price > 0),
+                status TEXT NOT NULL DEFAULT 'watching',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, listing_id),
+                FOREIGN KEY(listing_id) REFERENCES listings(id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_purchase_watchlist_user
+              ON purchase_watchlist(user_id, status, id DESC);
             CREATE INDEX IF NOT EXISTS idx_paper_user
               ON paper_purchases(user_id, id DESC);
             CREATE TABLE IF NOT EXISTS alerts (
@@ -368,6 +381,51 @@ class Database:
                 "SELECT user_id,chat_id FROM user_monitors WHERE enabled=1"
             )
             return await cur.fetchall()
+
+    async def add_purchase_watch(self, user_id: int, listing_id: int, max_price: float):
+        """Track a manual purchase target; this never initiates a Telegram payment."""
+        price = float(max_price)
+        if price <= 0 or price != price or price == float("inf"):
+            raise ValueError("max_price must be a finite positive number")
+        async with self.connect() as db:
+            cur = await db.execute(
+                "SELECT id FROM listings WHERE id=? AND source='telegram_mtproto'",
+                (int(listing_id),)
+            )
+            if await cur.fetchone() is None:
+                return False
+            await db.execute("""
+                INSERT INTO purchase_watchlist(user_id,listing_id,max_price)
+                VALUES(?,?,?)
+                ON CONFLICT(user_id,listing_id) DO UPDATE SET
+                    max_price=excluded.max_price,
+                    status='watching',
+                    updated_at=CURRENT_TIMESTAMP
+            """, (int(user_id), int(listing_id), price))
+            await db.commit()
+            return True
+
+    async def purchase_watchlist(self, user_id: int, limit: int = 50):
+        async with self.connect() as db:
+            cur = await db.execute("""
+                SELECT w.id AS watch_id,w.max_price,w.status,w.created_at,
+                       l.id AS listing_id,l.model,l.background,l.symbol,
+                       l.price,l.url,l.slug,l.active
+                FROM purchase_watchlist w
+                JOIN listings l ON l.id=w.listing_id
+                WHERE w.user_id=? AND w.status='watching'
+                ORDER BY w.id DESC LIMIT ?
+            """, (int(user_id), int(limit)))
+            return await cur.fetchall()
+
+    async def remove_purchase_watch(self, user_id: int, watch_id: int):
+        async with self.connect() as db:
+            cur = await db.execute("""
+                DELETE FROM purchase_watchlist
+                WHERE id=? AND user_id=?
+            """, (int(watch_id), int(user_id)))
+            await db.commit()
+            return cur.rowcount == 1
 
     async def simulate_paper_purchase(self, user_id, listing_id, price, reference, discount):
         """Atomically debit a virtual-only balance; never contacts Telegram payments."""
