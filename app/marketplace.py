@@ -136,7 +136,7 @@ class TelegramMarketplace:
             # On first boot, move the bootstrap StringSession into the
             # encrypted persistent file. The environment value is no longer
             # needed by this running process after this succeeds.
-            if not encrypted_session_path().is_file() and os.getenv("TG_SESSION_STRING"):
+            if os.getenv("TG_SESSION_STRING"):
                 save_session(self.client.session)
                 os.environ.pop("TG_SESSION_STRING", None)
         except Exception:
