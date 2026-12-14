@@ -26,7 +26,7 @@ class Config:
     bot_token: str = (os.getenv("BOT_TOKEN") or "").strip()
     admin_id: int = _int_env("ADMIN_ID", 0)
     db_path: str = (os.getenv("DB_PATH") or "data/giftsniper.db").strip()
-    default_threshold: float = _float_env("DEFAULT_THRESHOLD_PERCENT", 10)
+    default_threshold: float = _float_env("DEFAULT_THRESHOLD_PERCENT", 15)
     scan_interval: int = _int_env("SCAN_INTERVAL_SECONDS", 60)
     market_interval: int = _int_env("MARKET_SYNC_INTERVAL_SECONDS", 300)
     tg_api_id: int = _int_env("TG_API_ID", 0)
