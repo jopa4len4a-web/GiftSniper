@@ -36,7 +36,8 @@ async def main():
             "Задай TG_SESSION_ENCRYPTION_KEY: 64 hex-символа (32 байта). "
             "Храни ключ отдельно от каталога data и не публикуй его."
         )
-    session = load_session() if Path(config.tg_session_path + ".enc").is_file() else StringSession()\n    client = TelegramClient(session, config.tg_api_id, config.tg_api_hash)
+    session = load_session() if Path(config.tg_session_path + ".enc").is_file() else StringSession()
+    client = TelegramClient(session, config.tg_api_id, config.tg_api_hash)
     await client.connect()
     try:
         if await client.is_user_authorized():
