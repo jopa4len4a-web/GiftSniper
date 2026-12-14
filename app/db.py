@@ -77,6 +77,12 @@ class Database:
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS user_settings (
+                user_id INTEGER NOT NULL,
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                PRIMARY KEY(user_id, key)
+            );
             CREATE TABLE IF NOT EXISTS alerts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 listing_id INTEGER NOT NULL,
@@ -288,6 +294,34 @@ class Database:
             )
             await db.commit()
             return cur.rowcount > 0
+
+    async def set_user_setting(self, user_id, key, value):
+        async with self.connect() as db:
+            await db.execute("""
+                INSERT INTO user_settings(user_id,key,value) VALUES(?,?,?)
+                ON CONFLICT(user_id,key) DO UPDATE SET value=excluded.value
+            """, (int(user_id), str(key), str(value)))
+            await db.commit()
+
+    async def get_user_setting(self, user_id, key, default):
+        async with self.connect() as db:
+            cur = await db.execute(
+                "SELECT value FROM user_settings WHERE user_id=? AND key=?",
+                (int(user_id), str(key))
+            )
+            row = await cur.fetchone()
+            return row["value"] if row else str(default)
+
+    async def history_for_user(self, user_id, limit=20):
+        async with self.connect() as db:
+            cur = await db.execute("""
+                SELECT ua.*,l.model,l.background,l.symbol,l.price,l.url
+                FROM user_alerts ua
+                JOIN listings l ON l.id=ua.listing_id
+                WHERE ua.user_id=?
+                ORDER BY ua.id DESC LIMIT ?
+            """, (int(user_id), int(limit)))
+            return await cur.fetchall()
 
     async def set_setting(self, key, value):
         async with self.connect() as db:
