@@ -214,6 +214,24 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await self.db.revoke_username("@sample_user"))
         self.assertFalse(await self.db.has_access(88, "sample_user"))
 
+    async def test_user_alert_repeats_only_after_meaningful_deal_change(self):
+        await self.db.add_listing(
+            "Model X", "Blue", "Star", 80, "https://t.me/nft/gift-alert"
+        )
+        listing_id = (await self.db.all_active())[0]["id"]
+
+        self.assertTrue(await self.db.add_user_alert_once(7, listing_id, 100, 20))
+        self.assertFalse(await self.db.add_user_alert_once(7, listing_id, 100, 20))
+        # Tiny API rounding noise must not produce another notification.
+        self.assertFalse(await self.db.add_user_alert_once(7, listing_id, 100.001, 20.04))
+        # A material discount/reference change should be reported again.
+        self.assertTrue(await self.db.add_user_alert_once(7, listing_id, 110, 27.3))
+
+        history = await self.db.history_for_user(7, 10)
+        self.assertEqual(len(history), 1)
+        self.assertAlmostEqual(history[0]["reference_floor"], 110)
+        self.assertAlmostEqual(history[0]["discount_percent"], 27.3)
+
     async def test_empty_snapshot_marks_old_market_rows_inactive(self):
         catalog = [{
             "gift_id": 101, "title": "Gift Type", "base_price": 50,
