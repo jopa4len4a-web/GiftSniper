@@ -62,6 +62,30 @@ class MarketAnalysisTests(unittest.TestCase):
         self.assertEqual(len(floors), 1)
         self.assertEqual(len(deals), 1)
 
+    def test_sqlite_row_is_supported_by_live_floor_analysis(self):
+        import sqlite3
+
+        connection = sqlite3.connect(":memory:")
+        connection.row_factory = sqlite3.Row
+        connection.execute(
+            "CREATE TABLE listings (id INTEGER, price REAL, gift_id INTEGER, "
+            "model TEXT, background TEXT, symbol TEXT)"
+        )
+        connection.executemany(
+            "INSERT INTO listings VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (1, 800, 100, "Model", "Blue", "Star"),
+                (2, 1000, 100, "Model", "Blue", "Star"),
+            ],
+        )
+        rows = connection.execute("SELECT * FROM listings").fetchall()
+
+        floors, deals = analyze(rows, 20)
+
+        self.assertEqual(floors[(100, "model", "blue", "star")], 800)
+        self.assertEqual(len(deals), 1)
+        connection.close()
+
 
 if __name__ == "__main__":
     unittest.main()
