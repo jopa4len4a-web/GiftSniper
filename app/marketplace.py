@@ -13,6 +13,7 @@ class MarketSyncResult:
     gift_types: int
     listings: list[dict[str, Any]]
     pages: int
+    catalog: list[dict[str, Any]]
 
 
 def _attribute_names(gift) -> tuple[str, str, str]:
@@ -157,7 +158,8 @@ class TelegramMarketplace:
                 by_id[gift_id]["variants"] = sorted(values)
 
             return MarketSyncResult(
-                gift_types=len(gift_types), listings=listings, pages=pages
+                gift_types=len(gift_types), listings=listings, pages=pages,
+                catalog=gift_types
             )
         finally:
             await self.disconnect()
