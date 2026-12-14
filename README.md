@@ -14,11 +14,11 @@ Telegram Gifts marketplace reader and price analytics bot.
 - Runs periodic read-only refreshes and sends notifications.
 - Preserves the database and Telegram session in the persistent `/app/data` volume.
 
-This application is read-only. It does not create invoices, purchase gifts, transfer Stars, change listings, or mutate Telegram accounts.
+This application does not make real purchases, create invoices, transfer Stars, change listings, or mutate Telegram accounts. Its optional paper mode records simulated purchases against a virtual Stars balance only.
 
 ## Telegram API behavior
 
-The resale endpoint is a user-only MTProto method. The Bot API alone cannot retrieve the complete collectible resale marketplace. The collector uses Telegram's `payments.getStarGifts` and `payments.getResaleStarGifts` methods. The account-link flow verifies ownership only; it never uploads the linked user's session. The Android helper stores the Telethon session locally on the owner's phone. Per-user marketplace collection is not yet routed through linked sessions; the current server collector continues to use the host's configured session.
+The resale endpoint is a user-only MTProto method. The Bot API alone cannot retrieve the complete collectible resale marketplace. The collector uses Telegram's `payments.getStarGifts` and `payments.getResaleStarGifts` methods. The account-link flow verifies identity only and never uploads the linked user's session. The server collector uses one host-owned session configured with `TG_SESSION_PATH`; linked accounts are not used as data sources.
 
 The catalog contains all gift types returned by Telegram. Live resale rows exist only for gifts that Telegram reports as available for resale. Telegram may return incomplete/empty data, apply FloodWait, or change its API schema; the bot reports errors instead of fabricating prices.
 
@@ -37,22 +37,15 @@ Optional:
 - `DB_PATH=/app/data/giftsniper.db`
 - `DEFAULT_THRESHOLD_PERCENT=10`
 - `MARKET_SYNC_INTERVAL_SECONDS=300`
+- `MARKET_SYNC_INTERVAL_SECONDS=300`
 
-## Connect a personal Telegram account from Android
+## Account linking
 
-The account owner can verify and link their own Telegram account without sending login credentials to the bot:
+The optional `/link` flow only verifies that a Telegram account belongs to the requesting user. It does not upload a Telethon session and does not change the Marketplace data source. The read-only collector uses the single server session configured by `TG_SESSION_PATH`.
 
-1. Install **Termux** from its official F-Droid/GitHub distribution.
-2. In Termux, install Python and Git: `pkg update && pkg install python git -y`.
-3. Clone this repository and install dependencies: `git clone https://github.com/jopa4len4a-web/GiftSniper.git && cd GiftSniper && pip install -r requirements.txt`.
-4. Run `python android_companion.py`.
-5. Enter the Telegram API ID and API Hash from `my.telegram.org`, the bot username, and the one-time token from `/link`.
-6. Enter the phone number and login code in the local Termux prompt. If Telegram asks for the 2-step verification password, enter it there.
-7. The helper sends only `/link_confirm TOKEN` from the authorized account. The Telethon session stays under `~/.giftsniper/` on that phone.
+To enable Marketplace reading, the owner configures the server session directly in the BotHost console using `python -m app.account_setup`. Login codes and 2FA are entered only into that local console prompt. Never send a session file, login code or 2FA password to the bot or another user.
 
-Do not upload, send, or share the generated `.session` file. The bot stores only the Telegram account ID, username, and link status. Unlink with `/unlink`; this does not delete the local session.
-
-**Important:** this link currently verifies account ownership. It does not yet make the BotHost process use that phone's local session for Marketplace collection. The existing server-side collector still uses the host session configured below.
+Monitoring preferences, notification history and virtual simulation balances are per-user. The Marketplace snapshot is shared.
 
 ## First-time setup on BotHost
 
@@ -80,7 +73,11 @@ Never send login codes, 2FA passwords, QR-login approvals, or `.session` files t
 - `/catalog` — list gift types discovered from Telegram
 - `/threshold 10` — set minimum deviation percentage
 - `/status` — service statistics
-- `/history` — alert history
+- `/history` — per-user alert history
+- `/paper` — virtual balance and paper-mode status
+- `/paper_budget 1000` — set a virtual Stars balance
+- `/paper_auto on|off` — enable or disable simulated automatic buys (no real Stars are spent)
+- `/paper_history` — simulated purchase history
 - `/access` — list access grants (owner only)
 - `/access_public on` / `/access_public off` — enable or disable public access (owner only)
 - `/grant @username` — grant access to a Telegram username (owner only)
