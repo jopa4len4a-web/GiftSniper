@@ -1,4 +1,5 @@
 import asyncio
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,7 +68,6 @@ def _matches_live_listing(listing, response) -> bool:
     if not expected_slug or current_slug != expected_slug or current_price is None:
         return False
     try:
-        import math
         return math.isclose(
             float(current_price), float(listing["price"]),
             rel_tol=0.0, abs_tol=0.000001,
@@ -170,26 +170,26 @@ class TelegramMarketplace:
                 )
                 pages += page_count
                 for item in page_items:
-                        slug = str(getattr(item, "slug", "") or "").strip()
-                        price = _stars_price(item)
-                        if not slug or price is None or price <= 0:
-                            continue
-                        model, background, symbol = _attribute_names(item)
-                        market_key = "|".join(
-                            (str(gift_id), model.casefold(),
-                             background.casefold(), symbol.casefold())
-                        )
-                        listings.append({
-                            "gift_id": gift_id,
-                            "gift_num": getattr(item, "num", None),
-                            "slug": slug,
-                            "model": model,
-                            "background": background,
-                            "symbol": symbol,
-                            "price": price,
-                            "url": f"https://t.me/nft/{slug}",
-                            "market_key": market_key,
-                        })
+                    slug = str(getattr(item, "slug", "") or "").strip()
+                    price = _stars_price(item)
+                    if not slug or price is None or price <= 0:
+                        continue
+                    model, background, symbol = _attribute_names(item)
+                    market_key = "|".join(
+                        (str(gift_id), model.casefold(),
+                         background.casefold(), symbol.casefold())
+                    )
+                    listings.append({
+                        "gift_id": gift_id,
+                        "gift_num": getattr(item, "num", None),
+                        "slug": slug,
+                        "model": model,
+                        "background": background,
+                        "symbol": symbol,
+                        "price": price,
+                        "url": f"https://t.me/nft/{slug}",
+                        "market_key": market_key,
+                    })
 
             by_id = {item["gift_id"]: item for item in gift_types}
             variants: dict[int, set[str]] = {}
