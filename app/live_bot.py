@@ -21,6 +21,7 @@ from app.marketplace import TelegramMarketplace
 db = Database(config.db_path)
 dp = Dispatcher()
 monitor_tasks: dict[int, asyncio.Task] = {}
+market_refresh_tasks: dict[int, asyncio.Task] = {}
 market_api_lock = asyncio.Lock()
 
 
@@ -122,16 +123,41 @@ async def sync_market(force: bool = True):
         return result, count
 
 
-async def show_market(bot: Bot, chat_id: int):
-    result, count = await sync_market(force=True)
+async def refresh_market_background(bot: Bot, chat_id: int):
+    try:
+        result, count = await sync_market(force=True)
+        overview = await db.market_overview()
+        await send_long(
+            bot, chat_id,
+            "Marketplace обновлён из Telegram MTProto.\\n"
+            f"Типов подарков в каталоге: {overview['gift_types']}\\n"
+            f"Активных объявлений: {count}\\n"
+            f"Получено страниц: {result.pages}\\n"
+            "Режим: только чтение; платежи и покупки отключены."
+        )
+    except Exception as exc:
+        await bot.send_message(
+            chat_id, f"Обновление Marketplace не выполнено: {type(exc).__name__}: {exc}"
+        )
+    finally:
+        market_refresh_tasks.pop(chat_id, None)
+
+
+async def start_market_refresh(bot: Bot, chat_id: int):
+    task = market_refresh_tasks.get(chat_id)
+    if task and not task.done():
+        await bot.send_message(chat_id, "Обновление Marketplace уже выполняется. Дождись сообщения с результатом.")
+        return
     overview = await db.market_overview()
-    await send_long(
-        bot, chat_id,
-        "Marketplace обновлён из Telegram MTProto.\n"
-        f"Типов подарков в каталоге: {overview['gift_types']}\n"
-        f"Активных объявлений: {count}\n"
-        f"Получено страниц: {result.pages}\n"
-        "Режим: только чтение; платежи и покупки отключены."
+    await bot.send_message(
+        chat_id,
+        "Показываю последний сохранённый снимок и запускаю обновление в фоне.\\n"
+        f"Сейчас в базе: {overview['gift_types']} типов подарков, "
+        f"{overview['market_listings']} объявлений.\\n"
+        "Полная загрузка каталога может занять время; бот останется доступен."
+    )
+    market_refresh_tasks[chat_id] = asyncio.create_task(
+        refresh_market_background(bot, chat_id)
     )
 
 
@@ -850,7 +876,7 @@ async def buttons(call: CallbackQuery, bot: Bot):
             await db.set_user_setting(call.from_user.id, "threshold", value)
             await bot.send_message(chat_id, f"Твой порог установлен: {value:g}%.")
         elif call.data == "market":
-            await show_market(bot, chat_id)
+            await start_market_refresh(bot, chat_id)
         elif call.data == "floor":
             # Keep the button consistent with /floor: only live Telegram Marketplace rows.
             floors, _ = analyze(await db.market_active(), 0)
