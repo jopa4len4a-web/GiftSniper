@@ -303,14 +303,31 @@ async def access_list_cmd(message: Message):
 async def link_account_cmd(message: Message):
     if not await allowed(message):
         return
+    if not await db.has_user_consent(message.from_user.id, "identity_link", 1):
+        await message.answer(
+            "Перед продолжением прочитай условия. Эта функция только подтверждает, "
+            "что Telegram-аккаунт принадлежит тебе. Она НЕ передаёт боту MTProto-сессию, "
+            "не даёт доступа к перепискам и не разрешает действия от имени аккаунта.\n\n"
+            "Для Marketplace используется отдельная серверная сессия владельца, "
+            "настраиваемая вне бота через защищённую консоль BotHost. "
+            "Не отправляй боту коды входа, пароль 2FA или файлы сессии.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="Согласен, продолжить", callback_data="consent_link_yes")],
+                [InlineKeyboardButton(text="Отказываюсь", callback_data="consent_link_no")],
+            ]),
+        )
+        return
+    await issue_account_link_token(message)
+
+
+async def issue_account_link_token(message: Message):
     token = secrets.token_urlsafe(24)
     await db.create_account_link_token(message.from_user.id, token, int(time.time()) + 600)
     await message.answer(
-        "Одноразовый код привязки (действует 10 минут):\n"
+        "Одноразовый код подтверждения личности (10 минут):\n"
         f"<code>{token}</code>\n\n"
-        "Это подтверждает Telegram-аккаунт, но не передаёт его сессию боту.\n"
-        "Для чтения Marketplace используется серверная сессия TG_SESSION_PATH, "
-        "которую владелец настраивает в консоли BotHost.",
+        "Этот код не является кодом входа Telegram и не создаёт MTProto-сессию. "
+        "Он только связывает подтверждённый Telegram ID с профилем GiftSniper.",
         parse_mode="HTML",
     )
 
@@ -546,7 +563,8 @@ async def history_cmd(message: Message):
 @dp.callback_query(F.data.in_({
     "market", "floor", "catalog", "account", "enable", "disable",
     "history", "stats", "settings", "threshold_5", "threshold_10",
-    "threshold_20", "paper_on", "paper_off", "home"
+    "threshold_20", "paper_on", "paper_off", "home",
+    "consent_link_yes", "consent_link_no"
 }))
 async def buttons(call: CallbackQuery, bot: Bot):
     if not admin(call.from_user.id) and not await db.has_access(
@@ -556,7 +574,23 @@ async def buttons(call: CallbackQuery, bot: Bot):
         return
     chat_id = call.message.chat.id if call.message else call.from_user.id
     try:
-        if call.data == "settings":
+        if call.data == "consent_link_no":
+            await bot.send_message(chat_id, "Отказ принят. Привязка аккаунта не выполнялась.")
+        elif call.data == "consent_link_yes":
+            await db.record_user_consent(call.from_user.id, "identity_link", 1)
+            token = secrets.token_urlsafe(24)
+            await db.create_account_link_token(
+                call.from_user.id, token, int(time.time()) + 600
+            )
+            await bot.send_message(
+                chat_id,
+                "Согласие сохранено. Одноразовый код подтверждения личности (10 минут):\\n"
+                f"<code>{token}</code>\\n\\n"
+                "Это не код входа Telegram и не MTProto-сессия. "
+                "Он только связывает подтверждённый Telegram ID с профилем GiftSniper.",
+                parse_mode="HTML",
+            )
+        elif call.data == "settings":
             threshold = await db.get_user_setting(
                 call.from_user.id, "threshold", config.default_threshold
             )
