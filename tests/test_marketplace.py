@@ -229,6 +229,37 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
         await self.db.sync_market_snapshot(catalog, [])
         self.assertEqual(await self.db.all_active(), [])
 
+    async def test_failed_snapshot_write_preserves_previous_committed_snapshot(self):
+        original_catalog = [{
+            "gift_id": 101, "title": "Original Gift", "base_price": 50,
+            "resale_count": 1, "variants": [],
+        }]
+        original_listing = {
+            "gift_id": 101, "gift_num": 7, "slug": "gift-7",
+            "model": "Model X", "background": "Blue", "symbol": "Star",
+            "price": 125, "url": "https://t.me/nft/gift-7",
+            "market_key": "101|model x|blue|star",
+        }
+        await self.db.sync_market_snapshot(original_catalog, [original_listing])
+
+        replacement_catalog = [{
+            "gift_id": 202, "title": "Incomplete Gift", "base_price": 75,
+            "resale_count": 1, "variants": [],
+        }]
+        malformed_listing = {
+            "gift_id": 202, "gift_num": 8, "slug": "gift-8",
+            "model": "Other Model", "background": "Red", "symbol": "Moon",
+            "price": 150, "url": "https://t.me/nft/gift-8",
+        }
+        with self.assertRaises(KeyError):
+            await self.db.sync_market_snapshot(replacement_catalog, [malformed_listing])
+
+        rows = await self.db.market_active()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["slug"], "gift-7")
+        catalog_rows = await self.db.gift_type_list(10)
+        self.assertEqual([row["title"] for row in catalog_rows], ["Original Gift"])
+
 
 if __name__ == "__main__":
     unittest.main()
