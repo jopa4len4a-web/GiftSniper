@@ -252,6 +252,34 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.db.purchase_watchlist(7), [])
         self.assertEqual(len(await self.db.purchase_watchlist(8)), 1)
 
+    async def test_purchase_watchlist_becomes_ready_only_at_or_below_limit(self):
+        catalog = [{
+            "gift_id": 101, "title": "Gift Type", "base_price": 50,
+            "resale_count": 1, "variants": [],
+        }]
+        listing = {
+            "gift_id": 101, "gift_num": 7, "slug": "gift-7",
+            "model": "Live Model", "background": "Blue", "symbol": "Star",
+            "price": 100, "url": "https://t.me/nft/gift-7",
+            "market_key": "101|live model|blue|star",
+        }
+        await self.db.sync_market_snapshot(catalog, [listing])
+        listing_id = (await self.db.market_active())[0]["id"]
+        await self.db.add_purchase_watch(7, listing_id, 95)
+        watch = (await self.db.purchase_watchlist(7))[0]
+
+        self.assertFalse(
+            await self.db.mark_purchase_watch_ready(7, watch["watch_id"], 96)
+        )
+        self.assertTrue(
+            await self.db.mark_purchase_watch_ready(7, watch["watch_id"], 95)
+        )
+        self.assertFalse(
+            await self.db.mark_purchase_watch_ready(7, watch["watch_id"], 90)
+        )
+        ready = await self.db.purchase_watchlist(7)
+        self.assertEqual(ready[0]["status"], "ready")
+
     async def test_purchase_watchlist_rejects_non_marketplace_listing(self):
         await self.db.add_listing(
             "Manual Model", "Blue", "Star", 10, "https://example.com/manual"
