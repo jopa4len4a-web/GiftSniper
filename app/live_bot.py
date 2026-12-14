@@ -136,30 +136,23 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
         for (gift_id, model, background, symbol), price in sorted(floors.items(), key=lambda item: (item[0][0] or 0, *item[0][1:])):
             lines.append(f"Gift ID {gift_id if gift_id is not None else 'unknown'} — {model} / {background} / {symbol}: {price:g} Stars")
     alerts = []
-    paper_events = []
     for row, reference, discount in deals:
-        paper = await db.simulate_paper_purchase(
-            recipient_id, row["id"], row["price"], reference, discount
-        )
-        if paper:
-            paper_events.append(
-                f"{row['model']} / {row['background']} / {row['symbol']} — "
-                f"{row['price']:g} виртуальных Stars; остаток {paper['balance']:g}"
-            )
         await db.add_alert_once(row["id"], reference, discount)
         if await db.add_user_alert_once(recipient_id, row["id"], reference, discount):
             alerts.append(
-                f"{row['model']} / {row['background']} / {row['symbol']}\n"
-                f"{row['price']:g} Stars; ниже альтернативы на {discount:.1f}%\n{row['url']}"
+                f"{row['model']} / {row['background']} / {row['symbol']}\\n"
+                f"{row['price']:g} Stars; ниже альтернативы на {discount:.1f}%\\n{row['url']}"
             )
     if alerts:
-        lines.append("\nНовые отклонения:\n" + "\n\n".join(alerts))
-    if paper_events:
-        lines.append("\nВИРТУАЛЬНЫЕ СДЕЛКИ (без списания Stars):\n" + "\n".join(paper_events))
-    if not alerts and not paper_events and not quiet:
-        lines.append("\nНовых ценовых отклонений нет.")
+        lines.append("\\nНовые отклонения:\\n" + "\\n\\n".join(alerts))
+    elif not quiet:
+        lines.append("\\nНовых ценовых отклонений нет.")
     if not quiet:
-        await send_long(bot, chat_id, "\n".join(lines))
+        await send_long(bot, chat_id, "\\n".join(lines))
+    elif alerts:
+        report = "GiftSniper — новые ценовые отклонения:\\n\\n"
+        report += "\\n\\n".join(alerts)
+        await send_long(bot, chat_id, report)
     elif alerts or paper_events:
         report = "GiftSniper — новые события:\n\n"
         if alerts:
