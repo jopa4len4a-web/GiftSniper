@@ -76,6 +76,41 @@ def _matches_live_listing(listing, response) -> bool:
         return False
 
 
+
+
+async def _fetch_resale_pages(client, gift_id: int):
+    """Follow Telegram's opaque next_offset cursor until pagination is complete."""
+    items = []
+    pages = 0
+    offset = ""
+    seen_offsets = set()
+    while True:
+        try:
+            response = await client(
+                functions.payments.GetResaleStarGiftsRequest(
+                    gift_id=gift_id,
+                    offset=offset,
+                    limit=100,
+                    sort_by_price=True,
+                    stars_only=True,
+                    attributes_hash=0 if not offset else None,
+                )
+            )
+        except FloodWaitError as exc:
+            await asyncio.sleep(exc.seconds + 1)
+            continue
+
+        pages += 1
+        items.extend(getattr(response, "gifts", []) or [])
+        next_offset = getattr(response, "next_offset", None)
+        if not next_offset or next_offset == offset or next_offset in seen_offsets:
+            break
+        seen_offsets.add(next_offset)
+        offset = next_offset
+        await asyncio.sleep(0.15)
+    return items, pages
+
+
 class TelegramMarketplace:
     """Read-only MTProto marketplace collector. No payment or mutation methods."""
 
@@ -130,26 +165,11 @@ class TelegramMarketplace:
                 if resale_count <= 0:
                     continue
 
-                offset = ""
-                seen_offsets = set()
-                while True:
-                    try:
-                        response = await self.client(
-                            functions.payments.GetResaleStarGiftsRequest(
-                                gift_id=gift_id,
-                                offset=offset,
-                                limit=100,
-                                sort_by_price=True,
-                                stars_only=True,
-                                attributes_hash=0 if not offset else None,
-                            )
-                        )
-                    except FloodWaitError as exc:
-                        await asyncio.sleep(exc.seconds + 1)
-                        continue
-
-                    pages += 1
-                    for item in (getattr(response, "gifts", []) or []):
+                page_items, page_count = await _fetch_resale_pages(
+                    self.client, gift_id
+                )
+                pages += page_count
+                for item in page_items:
                         slug = str(getattr(item, "slug", "") or "").strip()
                         price = _stars_price(item)
                         if not slug or price is None or price <= 0:
@@ -170,13 +190,6 @@ class TelegramMarketplace:
                             "url": f"https://t.me/nft/{slug}",
                             "market_key": market_key,
                         })
-
-                    next_offset = getattr(response, "next_offset", None)
-                    if not next_offset or next_offset == offset or next_offset in seen_offsets:
-                        break
-                    seen_offsets.add(next_offset)
-                    offset = next_offset
-                    await asyncio.sleep(0.15)
 
             by_id = {item["gift_id"]: item for item in gift_types}
             variants: dict[int, set[str]] = {}
