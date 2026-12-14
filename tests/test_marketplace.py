@@ -72,6 +72,25 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(overview["market_listings"], 1)
 
 
+    async def test_market_active_excludes_manual_rows(self):
+        await self.db.add_listing(
+            "Manual Model", "Blue", "Star", 1, "https://example.com/manual"
+        )
+        catalog = [{
+            "gift_id": 101, "title": "Gift Type", "base_price": 50,
+            "resale_count": 1, "variants": [],
+        }]
+        listing = {
+            "gift_id": 101, "gift_num": 7, "slug": "gift-7",
+            "model": "Live Model", "background": "Blue", "symbol": "Star",
+            "price": 125, "url": "https://t.me/nft/gift-7",
+            "market_key": "101|live model|blue|star",
+        }
+        await self.db.sync_market_snapshot(catalog, [listing])
+        rows = await self.db.market_active()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["model"], "Live Model")
+
     async def test_access_control_defaults_to_private_and_supports_public_switch(self):
         self.assertFalse(await self.db.has_access(55, "guest"))
         await self.db.grant_username("guest")
