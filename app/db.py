@@ -314,3 +314,48 @@ class Database:
                 (listings_count, groups_count)
             )
             await db.commit()
+
+    async def create_account_link_token(self, user_id: int, token: str, expires_at: int):
+        async with self.connect() as db:
+            await db.execute("DELETE FROM account_link_tokens WHERE user_id=?", (int(user_id),))
+            await db.execute("DELETE FROM account_link_tokens WHERE expires_at<?", (int(expires_at) - 600,))
+            await db.execute(
+                "INSERT INTO account_link_tokens(token,user_id,expires_at) VALUES(?,?,?)",
+                (token, int(user_id), int(expires_at)),
+            )
+            await db.commit()
+
+    async def confirm_account_link(self, token: str, telegram_user_id: int, username: str | None):
+        import time
+        async with self.connect() as db:
+            cur = await db.execute(
+                "SELECT user_id,expires_at FROM account_link_tokens WHERE token=?", (token,)
+            )
+            row = await cur.fetchone()
+            if not row or int(row["expires_at"]) < int(time.time()):
+                await db.execute("DELETE FROM account_link_tokens WHERE token=?", (token,))
+                await db.commit()
+                return None
+            if int(row["user_id"]) != int(telegram_user_id):
+                return None
+            await db.execute(
+                """INSERT INTO linked_accounts(user_id,telegram_user_id,username)
+                   VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET
+                   telegram_user_id=excluded.telegram_user_id,
+                   username=excluded.username, linked_at=CURRENT_TIMESTAMP""",
+                (int(row["user_id"]), int(telegram_user_id), username),
+            )
+            await db.execute("DELETE FROM account_link_tokens WHERE token=?", (token,))
+            await db.commit()
+            return int(row["user_id"])
+
+    async def linked_account(self, user_id: int):
+        async with self.connect() as db:
+            cur = await db.execute("SELECT * FROM linked_accounts WHERE user_id=?", (int(user_id),))
+            return await cur.fetchone()
+
+    async def unlink_account(self, user_id: int):
+        async with self.connect() as db:
+            await db.execute("DELETE FROM linked_accounts WHERE user_id=?", (int(user_id),))
+            await db.execute("DELETE FROM account_link_tokens WHERE user_id=?", (int(user_id),))
+            await db.commit()
