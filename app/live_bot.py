@@ -21,6 +21,7 @@ db = Database(config.db_path)
 dp = Dispatcher()
 monitor_tasks: dict[int, asyncio.Task] = {}
 market_sync_lock = asyncio.Lock()
+market_verify_lock = asyncio.Lock()
 
 
 def menu():
@@ -116,9 +117,10 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
     floors, deals = analyze(rows, threshold)
     if deals:
         verifier = TelegramMarketplace()
-        verified_ids = await verifier.verify_listings_current(
-            [row for row, _reference, _discount in deals]
-        )
+        async with market_verify_lock:
+            verified_ids = await verifier.verify_listings_current(
+                [row for row, _reference, _discount in deals]
+            )
         deals = [
             deal for deal in deals
             if int(deal[0]["id"]) in verified_ids
