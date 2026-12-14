@@ -346,11 +346,11 @@ async def unlink_account_cmd(message: Message):
 async def account_status(message: Message):
     if not await allowed(message):
         return
-    session = Path(config.tg_session_path + ".session").exists()
+    session = Path(config.tg_session_path + ".enc").exists()
     linked = await db.linked_account(message.from_user.id)
     text = (
         "Marketplace MTProto: " + ("сессия найдена" if session else "сессия не найдена") + "\n"
-        f"Файл: {config.tg_session_path}.session\n"
+        f"Зашифрованный файл: {config.tg_session_path}.enc\n"
         "Сбор выполняется одной серверной сессией владельца.\n"
         "Привязка через /link не переключает источник данных."
     )
@@ -515,7 +515,7 @@ async def status_cmd(message: Message):
         return
     stats = await db.stats()
     market = await db.market_overview()
-    session = Path(config.tg_session_path + ".session").exists()
+    session = Path(config.tg_session_path + ".enc").exists()
     await message.answer(
         f"Мониторинг: {'включён' if message.from_user.id in monitor_tasks and not monitor_tasks[message.from_user.id].done() else 'выключен'}\n"
         f"Telegram session: {'найдена' if session else 'нет'}\n"
@@ -622,11 +622,11 @@ async def buttons(call: CallbackQuery, bot: Bot):
                 [f"• {r['title']} — resale {r['resale_count']}" for r in rows]
             ) if rows else "Каталог пуст. Сначала обнови Marketplace.")
         elif call.data == "account":
-            session = Path(config.tg_session_path + ".session").exists()
+            session = Path(config.tg_session_path + ".enc").exists()
             await bot.send_message(
                 chat_id,
                 "Marketplace MTProto: " + ("сессия найдена" if session else "сессия не найдена") + "\n"
-                f"Файл: {config.tg_session_path}.session\n"
+                f"Зашифрованный файл: {config.tg_session_path}.enc\n"
                 "Для настройки владелец выполняет python -m app.account_setup "
                 "в консоли BotHost. Команда /link только подтверждает личность."
             )
