@@ -2,5 +2,4 @@ aiogram>=3.13,<4
 aiosqlite>=0.20,<1
 python-dotenv>=1.0,<2
 Telethon>=1.42,<2
-qrcode>=8.2,<9
 cryptography>=43,<47
