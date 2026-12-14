@@ -18,7 +18,7 @@ This application is read-only. It does not create invoices, purchase gifts, tran
 
 ## Telegram API behavior
 
-The resale endpoint is a user-only MTProto method. The Bot API alone cannot retrieve the complete collectible resale marketplace. The collector uses Telegram's `payments.getStarGifts` and `payments.getResaleStarGifts` methods.
+The resale endpoint is a user-only MTProto method. The Bot API alone cannot retrieve the complete collectible resale marketplace. The collector uses Telegram's `payments.getStarGifts` and `payments.getResaleStarGifts` methods. The account-link flow verifies ownership only; it does not upload the linked user's session or yet route per-user marketplace scans through that session.
 
 The catalog contains all gift types returned by Telegram. Live resale rows exist only for gifts that Telegram reports as available for resale. Telegram may return incomplete/empty data, apply FloodWait, or change its API schema; the bot reports errors instead of fabricating prices.
 
@@ -50,12 +50,12 @@ Optional:
 5. The session file is stored in `/app/data`. Keep that volume private and persistent. Never publish or send the `.session` file.
 6. Open the bot and use `/market` for the first import, then enable monitoring from the menu.
 
-If BotHost does not provide an interactive container console, the session setup cannot be completed through bot chat. Do not send login codes or session files to the bot; use a trusted local environment instead.
+Never send login codes, 2FA passwords, QR-login approvals, or `.session` files to the bot or BotHost.
 
 ## Commands
 
 - `/start` — control panel
-- `/account` — account/session status
+- `/account` — linked-account status\n- `/link` — create a one-time account-link code\n- `/unlink` — remove the link without deleting the local session
 - `/market` — refresh the complete available resale catalog
 - `/scan` — refresh Marketplace and calculate Floor/deviations
 - `/floor` — show current Floor groups
