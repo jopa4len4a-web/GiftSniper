@@ -58,7 +58,6 @@ Optional:
 - `DB_PATH=/app/data/giftsniper.db`
 - `DEFAULT_THRESHOLD_PERCENT=10`
 - `MARKET_SYNC_INTERVAL_SECONDS=300`
-- `TG_2FA_PASSWORD` — temporary only if the Telegram account has 2FA enabled and QR authorization requests the password. Remove it immediately after setup.
 
 ## Account linking
 
@@ -74,11 +73,11 @@ The optional `/link` flow only verifies that a Telegram account belongs to the r
    `python -m app.account_setup`
 
 5. The console prints an ASCII QR code. On a second device, open the official Telegram app → Settings → Devices → Link Desktop Device, then scan the QR code shown in the BotHost console. Do not send or publish the QR code; it is a one-time login credential.
-6. If Telegram asks for the account's 2-Step Verification password, temporarily add `TG_2FA_PASSWORD` in BotHost's protected environment settings, restart the one-time setup command, and remove that variable immediately after successful authorization. Do not paste the password into chat, source code, shell command history, or GitHub.
+6. If Telegram reports that the account has 2-Step Verification enabled, setup stops and reports that this account type is unsupported. GiftSniper does not request or store the 2FA password.
 7. Confirm that the console reports the account is connected. The session is stored as AES-256-GCM encrypted data at `TG_SESSION_PATH.enc` inside persistent `/app/data`. Keep `TG_SESSION_ENCRYPTION_KEY` separate from the data volume. Losing the key makes the encrypted session unrecoverable.
 8. Restart the main bot container. It should reuse the authorized session; do not run account setup on every restart.
 
-If the QR expires, run the setup command again to generate a fresh one. If the session is already authorized, the command only reports the connected account and exits.
+If the QR expires, run the setup command again to generate a fresh one. If the session is already authorized, the command only reports the connected account and exits. New authorizations that require a 2FA password are rejected; the setup never asks for that password.
 
 Never send login codes, 2FA passwords, QR login tokens, or `.session` files to the bot or another user. Keep the BotHost data volume private.
 
