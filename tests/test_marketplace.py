@@ -71,6 +71,23 @@ class MarketplaceDatabaseTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(overview["gift_types"], 1)
         self.assertEqual(overview["market_listings"], 1)
 
+
+    async def test_access_control_defaults_to_private_and_supports_public_switch(self):
+        self.assertFalse(await self.db.has_access(55, "guest"))
+        await self.db.grant_username("guest")
+        self.assertTrue(await self.db.has_access(55, "guest"))
+        self.assertFalse(await self.db.has_access(56, "other"))
+        await self.db.set_public_access(True)
+        self.assertTrue(await self.db.has_access(56, "other"))
+        await self.db.set_public_access(False)
+        self.assertFalse(await self.db.has_access(56, "other"))
+
+    async def test_revoke_username_removes_username_grant(self):
+        await self.db.grant_username("sample_user")
+        self.assertTrue(await self.db.has_access(88, "sample_user"))
+        self.assertTrue(await self.db.revoke_username("@sample_user"))
+        self.assertFalse(await self.db.has_access(88, "sample_user"))
+
     async def test_empty_snapshot_marks_old_market_rows_inactive(self):
         catalog = [{
             "gift_id": 101, "title": "Gift Type", "base_price": 50,
