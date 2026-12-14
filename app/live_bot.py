@@ -20,8 +20,7 @@ from app.marketplace import TelegramMarketplace
 db = Database(config.db_path)
 dp = Dispatcher()
 monitor_tasks: dict[int, asyncio.Task] = {}
-market_sync_lock = asyncio.Lock()
-market_verify_lock = asyncio.Lock()
+market_api_lock = asyncio.Lock()
 
 
 def menu():
@@ -74,7 +73,7 @@ async def send_long(bot: Bot, chat_id: int, value: str):
 async def sync_market(force: bool = True):
     # Serialize refreshes: simultaneous /market and /scan calls must not
     # overwrite each other's active snapshot.
-    async with market_sync_lock:
+    async with market_api_lock:
         overview = await db.market_overview()
         if not force and overview["last_market_sync"]:
             try:
@@ -118,7 +117,7 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
     floors, deals = analyze(rows, threshold)
     if deals:
         verifier = TelegramMarketplace()
-        async with market_verify_lock:
+        async with market_api_lock:
             verified_ids = await verifier.verify_listings_current(
                 [row for row, _reference, _discount in deals]
             )
