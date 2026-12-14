@@ -78,7 +78,7 @@ async def sync_market(force: bool = True):
             try:
                 last_sync = datetime.fromisoformat(overview["last_market_sync"])
                 age = (datetime.now(timezone.utc) - last_sync).total_seconds()
-                if age < max(60, config.market_interval):
+                if 0 <= age < max(60, config.market_interval):
                     return None, int(overview["market_listings"])
             except (TypeError, ValueError):
                 pass
@@ -544,7 +544,8 @@ async def buttons(call: CallbackQuery, bot: Bot):
         if call.data == "market":
             await show_market(bot, chat_id)
         elif call.data == "floor":
-            floors, _ = analyze(await db.all_active(), 0)
+            # Keep the button consistent with /floor: only live Telegram Marketplace rows.
+            floors, _ = analyze(await db.market_active(), 0)
             if not floors:
                 await bot.send_message(chat_id, "Нет данных. Сначала обнови Marketplace.")
             else:
