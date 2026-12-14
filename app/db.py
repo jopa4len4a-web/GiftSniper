@@ -316,7 +316,7 @@ class Database:
         """Return one active Telegram Marketplace listing by its local ID."""
         async with self.connect() as db:
             cur = await db.execute(
-                "SELECT * FROM listings WHERE id=? AND active=1 AND source='telegram_mtproto'",
+                "SELECT * FROM listings WHERE id=? AND source='telegram_mtproto'",
                 (int(listing_id),)
             )
             return await cur.fetchone()
