@@ -177,6 +177,43 @@ async def scan_and_report(bot: Bot, chat_id: int, quiet=False, user_id: int | No
     elif not quiet:
         lines.append("\nНовых ценовых отклонений нет.")
 
+    # Watchlist targets are only promoted after an exact live Telegram price lookup.
+    watch_rows = await db.purchase_watchlist(recipient_id, 50)
+    target_rows = [
+        item for item in watch_rows
+        if item["status"] == "watching"
+        and item["active"]
+        and float(item["price"]) <= float(item["max_price"])
+        and item["slug"]
+    ]
+    if target_rows:
+        watch_verifier = TelegramMarketplace()
+        for item in target_rows:
+            try:
+                async with market_api_lock:
+                    live_price = await watch_verifier.fetch_current_listing_price(
+                        item["slug"]
+                    )
+            except Exception:
+                # A failed check is not a positive match; leave the target watching.
+                continue
+            if live_price is None or live_price > float(item["max_price"]):
+                continue
+            if await db.mark_purchase_watch_ready(
+                recipient_id, item["watch_id"], live_price
+            ):
+                await bot.send_message(
+                    chat_id,
+                    "ЦЕЛЕВАЯ ЦЕНА ДОСТИГНУТА\n"
+                    f"{item['model']} / {item['background']} / {item['symbol']}\n"
+                    f"Цена Telegram: {live_price:g} Stars\n"
+                    f"Твой лимит: {item['max_price']:g} Stars\n\n"
+                    "Цена подтверждена запросом к Telegram. Покупку нужно "
+                    "самостоятельно завершить в приложении Telegram.",
+                    reply_markup=manual_open_keyboard(item["url"]),
+                    disable_web_page_preview=True,
+                )
+
     if not quiet:
         await send_long(bot, chat_id, "\n".join(lines))
     if alerts:
@@ -538,11 +575,12 @@ async def purchase_queue_cmd(message: Message):
         return
     for row in rows:
         state = "объявление активно в последнем снимке" if row["active"] else "нет в последнем снимке — нужна проверка"
+        target_state = "цена достигнута — проверь и купи вручную" if row["status"] == "ready" else "ожидание целевой цены"
         text_value = (
             f"{row['model']} / {row['background']} / {row['symbol']}\n"
             f"Последняя цена снимка: {row['price']:g} Stars\n"
             f"Твоя максимальная цена: {row['max_price']:g} Stars\n"
-            f"Статус: {state}\n{row['url']}"
+            f"Статус: {target_state}; {state}\n{row['url']}"
         )
         keyboard = InlineKeyboardMarkup(inline_keyboard=[[
             InlineKeyboardButton(
@@ -894,7 +932,9 @@ async def buttons(call: CallbackQuery, bot: Bot):
                         chat_id,
                         f"{row['model']} / {row['background']} / {row['symbol']}\n"
                         f"Лимит: {row['max_price']:g} Stars; последняя цена снимка: "
-                        f"{row['price']:g} Stars\n{row['url']}",
+                        f"{row['price']:g} Stars\n"
+                        f"Статус: {'цена достигнута — ручная проверка' if row['status'] == 'ready' else 'ожидание'}\n"
+                        f"{row['url']}",
                         reply_markup=keyboard,
                         disable_web_page_preview=True,
                     )
