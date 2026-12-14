@@ -57,28 +57,31 @@ Optional:
 - `DB_PATH=/app/data/giftsniper.db`
 - `DEFAULT_THRESHOLD_PERCENT=10`
 - `MARKET_SYNC_INTERVAL_SECONDS=300`
+- `TG_2FA_PASSWORD` — temporary only if the Telegram account has 2FA enabled and QR authorization requests the password. Remove it immediately after setup.
 
 ## Account linking
 
 The optional `/link` flow only verifies that a Telegram account belongs to the requesting user. It does not upload a Telethon session and does not change the Marketplace data source. The read-only collector uses the single server session configured by `TG_SESSION_PATH`.
 
-To enable Marketplace reading, the owner configures the server session directly in the BotHost console using `python -m app.account_setup`. Login codes and 2FA are entered only into that local console prompt. Never send a session file, login code or 2FA password to the bot or another user.
+### First-time setup on BotHost (no interactive terminal input required)
 
-Monitoring preferences, notification history and virtual simulation balances are per-user. The Marketplace snapshot is shared.
-
-## First-time setup on BotHost
-
-1. Set all environment variables above in the BotHost project settings.
-2. Rebuild the Docker image and start the container.
-3. Open the container console and run:
+1. Set `BOT_TOKEN`, `ADMIN_ID`, `TG_API_ID` and `TG_API_HASH` in BotHost project settings.
+2. Ensure `/app/data` is mounted to persistent storage. The default compose file maps it to `./data`.
+3. Rebuild the Docker image and start the container so the new `qrcode` dependency is installed.
+4. Open the container console and run exactly once:
 
    `python -m app.account_setup`
 
-4. Complete authorization in that console. The phone number, login code and 2FA password are entered locally; the bot never asks for them in Telegram chat.
-5. The session file is stored in `/app/data`. Keep that volume private and persistent. Never publish or send the `.session` file.
-6. Open the bot and use `/market` for the first import, then enable monitoring from the menu.
+5. The console prints an ASCII QR code. On a second device, open the official Telegram app → Settings → Devices → Link Desktop Device, then scan the QR code shown in the BotHost console. Do not send or publish the QR code; it is a one-time login credential.
+6. If Telegram asks for the account's 2-Step Verification password, temporarily add `TG_2FA_PASSWORD` in BotHost's protected environment settings, restart the one-time setup command, and remove that variable immediately after successful authorization. Do not paste the password into chat, source code, shell command history, or GitHub.
+7. Confirm that the console reports the account is connected. The session is stored under `TG_SESSION_PATH` inside persistent `/app/data`.
+8. Restart the main bot container. It should reuse the authorized session; do not run account setup on every restart.
 
-Never send login codes, 2FA passwords, QR-login approvals, or `.session` files to the bot or BotHost.
+If the QR expires, run the setup command again to generate a fresh one. If the session is already authorized, the command only reports the connected account and exits.
+
+Never send login codes, 2FA passwords, QR login tokens, or `.session` files to the bot or another user. Keep the BotHost data volume private.
+
+Monitoring preferences, notification history and virtual simulation balances are per-user. The Marketplace snapshot is shared.
 
 ## Commands
 
