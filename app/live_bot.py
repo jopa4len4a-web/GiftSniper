@@ -674,8 +674,8 @@ async def buttons(call: CallbackQuery, bot: Bot):
             )
             await bot.send_message(
                 chat_id,
-                "Marketplace MTProto: " + state + "\\n"
-                f"Зашифрованный файл: {config.tg_session_path}.enc\\n"
+                "Marketplace MTProto: " + state + "\n"
+                f"Зашифрованный файл: {config.tg_session_path}.enc\n"
                 "Для первого запуска задай TG_API_ID, TG_API_HASH, "
                 "TG_SESSION_STRING и TG_SESSION_ENCRYPTION_KEY в секретных "
                 "переменных BotHost, затем пересобери приложение. "
