@@ -16,11 +16,11 @@ def _print_login_qr(url: str) -> None:
     qr = qrcode.QRCode(border=2)
     qr.add_data(url)
     qr.make(fit=True)
-    print("\\nОткрой Telegram на ДРУГОМ устройстве:", flush=True)
+    print("\nОткрой Telegram на ДРУГОМ устройстве:", flush=True)
     print("Настройки → Устройства → Подключить устройство.", flush=True)
-    print("Отсканируй QR-код ниже. Не пересылай его другим людям.\\n", flush=True)
+    print("Отсканируй QR-код ниже. Не пересылай его другим людям.\n", flush=True)
     qr.print_ascii(out=sys.stdout, invert=True)
-    print("\\nQR-код действует ограниченное время. При истечении запусти команду повторно.\\n", flush=True)
+    print("\nQR-код действует ограниченное время. При истечении запусти команду повторно.\n", flush=True)
 
 
 async def main():
