@@ -11,36 +11,25 @@ def split_message(value: str, limit: int = 3900) -> list[str]:
     chunks: list[str] = []
     current = ""
 
-    def push(piece: str) -> None:
-        nonlocal current
-        if current:
-            chunks.append(current)
-        current = piece
-
     for line in value.splitlines() or [value]:
-        # Preserve visual line breaks where possible.
         remaining = line
-        while len(remaining) > limit:
-            available = limit - (1 if current else 0)
-            if available <= 0:
-                push("")
-                available = limit
-            cut = remaining.rfind(" ", 0, available + 1)
-            if cut <= 0:
-                cut = available
-            piece = remaining[:cut]
-            if current:
-                current += "\n" + piece
+        while remaining:
+            if not current:
+                if len(remaining) <= limit:
+                    current = remaining
+                    remaining = ""
+                else:
+                    cut = remaining.rfind(" ", 0, limit + 1)
+                    if cut <= 0:
+                        cut = limit
+                    chunks.append(remaining[:cut])
+                    remaining = remaining[cut:].lstrip()
+            elif len(current) + 1 + len(remaining) <= limit:
+                current += "\\n" + remaining
+                remaining = ""
             else:
-                current = piece
-            push(current)
-            remaining = remaining[cut:].lstrip()
-
-        candidate = remaining if not current else current + "\n" + remaining
-        if len(candidate) > limit:
-            push(remaining)
-        else:
-            current = candidate
+                chunks.append(current)
+                current = ""
 
     if current:
         chunks.append(current)
