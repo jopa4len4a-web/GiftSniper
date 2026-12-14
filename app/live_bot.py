@@ -5,6 +5,8 @@ import json
 import secrets
 import time
 
+from app.text import split_message
+
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import Command, CommandStart
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
@@ -18,6 +20,7 @@ db = Database(config.db_path)
 dp = Dispatcher()
 monitor_enabled = False
 monitor_task = None
+market_sync_lock = asyncio.Lock()
 
 
 def menu():
@@ -62,21 +65,22 @@ def clean_username(value: str) -> str:
 
 
 async def send_long(bot: Bot, chat_id: int, value: str):
-    part = ""
-    for line in value.splitlines():
-        if len(part) + len(line) + 1 > 3900:
-            await bot.send_message(chat_id, part, disable_web_page_preview=True)
-            part = ""
-        part += line + "\n"
-    if part.strip():
+    for part in split_message(value, limit=3900):
         await bot.send_message(chat_id, part, disable_web_page_preview=True)
 
 
 async def sync_market():
-    collector = TelegramMarketplace()
-    result = await collector.collect()
-    count = await db.sync_market_snapshot(result.catalog, result.listings)
-    return result, count
+    # Serialize refreshes: simultaneous /market and /scan calls must not
+    # overwrite each other's active snapshot.
+    async with market_sync_lock:
+        collector = TelegramMarketplace()
+        result = await collector.collect()
+        if not result.catalog:
+            raise RuntimeError(
+                "Telegram вернул пустой каталог. Существующий снимок сохранён."
+            )
+        count = await db.sync_market_snapshot(result.catalog, result.listings)
+        return result, count
 
 
 async def show_market(bot: Bot, chat_id: int):
