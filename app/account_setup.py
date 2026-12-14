@@ -9,7 +9,7 @@ from telethon.sessions import StringSession
 from telethon.errors import SessionPasswordNeededError
 
 from app.config import config
-from app.session_store import save_session
+from app.session_store import load_session, save_session
 
 
 def _print_login_qr(url: str) -> None:
@@ -36,7 +36,7 @@ async def main():
             "Задай TG_SESSION_ENCRYPTION_KEY: 64 hex-символа (32 байта). "
             "Храни ключ отдельно от каталога data и не публикуй его."
         )
-    client = TelegramClient(StringSession(), config.tg_api_id, config.tg_api_hash)
+    session = load_session() if Path(config.tg_session_path + ".enc").is_file() else StringSession()\n    client = TelegramClient(session, config.tg_api_id, config.tg_api_hash)
     await client.connect()
     try:
         if await client.is_user_authorized():
