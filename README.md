@@ -12,9 +12,22 @@ Telegram Gifts marketplace reader and price analytics bot.
 - Calculates a separate Floor for each exact model + backdrop + pattern combination.
 - Tracks price deviations, history and scan statistics.
 - Runs periodic read-only refreshes and sends notifications.
+- Can notify about the cheapest listing in each exact gift variant group.
 - Preserves the database and Telegram session in the persistent `/app/data` volume.
 
-This application is read-only and does not initiate payments or mutate Telegram accounts.
+This application is read-only and does not initiate payments or mutate Telegram accounts. Floor monitoring never spends Stars.
+
+## Floor candidate logic
+
+The internal Floor is the minimum observed resale price in each exact group:
+gift type ID + model + background + symbol. The Floor monitor reports only
+listing(s) whose current snapshot price equals that group's Floor. It does not
+use an absolute Stars threshold. A listing above its group's Floor is never
+reported as a Floor candidate.
+
+The Floor value from Telegram's `payments.getUniqueStarGiftValueInfo` is a
+separate estimate expressed in the smallest unit of a localized fiat currency,
+not Stars; it is not compared directly with resale prices denominated in Stars.
 
 ## Telegram API behavior
 
@@ -52,8 +65,8 @@ For live Marketplace access:
 - `TG_API_ID`
 - `TG_API_HASH`
 - `TG_SESSION_PATH=/app/data/telegram_userbot`
-- `TG_SESSION_STRING` — временная секретная переменная для первого запуска; после успешного сохранения зашифрованной сессии её нужно удалить из панели BotHost.
-- `TG_SESSION_ENCRYPTION_KEY` — постоянный отдельный секрет: 64 hex-символа (32 байта), хранить в защищённых переменных BotHost отдельно от `/app/data`.
+- `TG_SESSION_STRING` — temporary secret for the first launch; remove it from BotHost after the encrypted session is saved.
+- `TG_SESSION_ENCRYPTION_KEY` — a separate permanent secret: 64 hex characters (32 bytes), stored in BotHost's protected environment panel separately from `/app/data`.
 
 Optional:
 - `DB_PATH=/app/data/giftsniper.db`
@@ -93,7 +106,9 @@ requests. The `/balance` command explains that the ordinary Bot API cannot read 
 - `/scan` — refresh Marketplace and calculate Floor/deviations
 - `/floor` — show current Floor groups
 - `/catalog` — list gift types discovered from Telegram
-- `/threshold 10` — set minimum deviation percentage
+- `/threshold 10` — set minimum deviation percentage for analytics
+- `/autobuy monitor` — enable read-only notifications for new lowest-price listings
+- `/autobuy off` — disable Floor notifications
 - `/status` — service statistics
 - `/history` — per-user alert history
 - `/queue` — personal manual purchase watchlist; adding a lot rechecks its live Telegram price
@@ -101,7 +116,7 @@ requests. The `/balance` command explains that the ordinary Bot API cannot read 
 - `/access` — list access grants (owner only)
 - `/access_public on` / `/access_public off` — enable or disable public access (owner only)
 - `/grant @username` — grant access to a Telegram username (owner only)
-- `/revoke @username` — revoke a username grant (owner only)
+- `/revoke @username` — revoke a Telegram username grant (owner only)
 
 ## Access management
 
