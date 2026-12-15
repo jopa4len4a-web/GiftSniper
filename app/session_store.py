@@ -1,3 +1,5 @@
+import base64
+import binascii
 import os
 import secrets
 from pathlib import Path
@@ -8,24 +10,62 @@ from telethon.sessions import StringSession
 from app.config import config
 
 _MAGIC = b"GSN1"
+_KEY_ERROR = (
+    "SESSION_ENC_KEY (TG_SESSION_ENCRYPTION_KEY) должен быть 32 байтами: "
+    "64 hex-символа или base64."
+)
 
 
 def _key() -> bytes:
-    raw = config.tg_session_encryption_key
-    if len(raw) != 64:
-        raise RuntimeError(
-            "TG_SESSION_ENCRYPTION_KEY должен содержать 64 hex-символа."
-        )
-    try:
-        return bytes.fromhex(raw)
-    except ValueError as exc:
-        raise RuntimeError(
-            "TG_SESSION_ENCRYPTION_KEY должен быть hex-строкой."
-        ) from exc
+    raw = (config.tg_session_encryption_key or "").strip()
+    if not raw:
+        raise RuntimeError("Не задан SESSION_ENC_KEY. " + _KEY_ERROR)
+    if len(raw) == 64:
+        try:
+            return bytes.fromhex(raw)
+        except ValueError:
+            pass
+    padded = raw + "=" * (-len(raw) % 4)
+    for decoder in (
+        lambda v: base64.b64decode(v, validate=True),
+        lambda v: base64.urlsafe_b64decode(v),
+    ):
+        try:
+            key = decoder(padded)
+        except (binascii.Error, ValueError):
+            continue
+        if len(key) == 32:
+            return key
+    raise RuntimeError(_KEY_ERROR)
+
+
+def ensure_key() -> None:
+    """Raise RuntimeError early if the encryption key is missing or malformed."""
+    _key()
 
 
 def encrypted_session_path() -> Path:
     return Path(config.tg_session_path + ".enc")
+
+
+def session_exists() -> bool:
+    return encrypted_session_path().is_file() or bool(
+        (os.getenv("TG_SESSION_STRING") or "").strip()
+    )
+
+
+def delete_session() -> bool:
+    """Remove the encrypted session file (and bootstrap env value for this process)."""
+    path = encrypted_session_path()
+    removed = False
+    for candidate in (path, path.with_suffix(path.suffix + ".tmp")):
+        try:
+            candidate.unlink()
+            removed = True
+        except FileNotFoundError:
+            pass
+    os.environ.pop("TG_SESSION_STRING", None)
+    return removed
 
 
 def save_session(session: StringSession) -> Path:
@@ -85,7 +125,7 @@ def load_session() -> StringSession:
             ) from exc
 
     raise RuntimeError(
-        "MTProto-сессия не найдена. Добавь TG_SESSION_STRING в секретные "
-        "переменные BotHost или восстанови зашифрованный файл "
-        "TG_SESSION_PATH.enc."
+        "MTProto-сессия не найдена. Подключи Marketplace через меню бота "
+        "(команда /connect) или добавь TG_SESSION_STRING в секретные "
+        "переменные BotHost."
     )

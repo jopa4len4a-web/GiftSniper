@@ -1,5 +1,15 @@
 import asyncio
-from app.live_bot import main
+
+from app import live_bot, mp_integration
+
+
+async def run():
+    mp_integration.install(live_bot)
+    try:
+        await live_bot.main()
+    finally:
+        await mp_integration.shutdown()
+
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    asyncio.run(run())
