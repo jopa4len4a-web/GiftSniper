@@ -1,9 +1,9 @@
-"""aiogram glue for MTProto auth + autobuy.
+"""aiogram glue for MTProto auth and read-only Floor monitoring.
 
 Installed once from app/__main__.py. It reuses the existing Dispatcher/menu of
 app.live_bot (no second bot, no second entry point) and wraps three of its
 functions: menu (adds the button), sync_market (records sync status) and
-scan_and_report (runs autobuy after each scan).
+scan_and_report (checks new current-Floor listings).
 
 SECURITY: handlers that receive login codes / 2FA passwords never log
 message.text and delete the message immediately.
@@ -20,7 +20,7 @@ from aiogram.types import (
     CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message,
 )
 
-from app import autobuy, mtproto_auth, session_store
+from app import autobuy, mtproto_auth
 from app.config import config
 from app.mtproto_auth import AuthFlow, AuthState, explain_error
 
@@ -29,8 +29,7 @@ log = logging.getLogger("giftsniper.mp")
 router = Router(name="marketplace_mtproto")
 _lb = None
 _auth: AuthFlow | None = None
-_guard = autobuy.BuyGuard(config.autobuy_cooldown, config.autobuy_daily_limit)
-_ledger_loaded = False
+_floor_seen: set[str] = set()
 _state = {"last_sync": None, "last_error": None}
 
 
@@ -76,16 +75,13 @@ async def _build_status():
         f"Аккаунт авторизован: {authorized}",
         f"Marketplace: {marketplace}",
         f"Последняя синхронизация: {last_sync or 'ещё не было'}",
+        f"\nFloor-мониторинг: {'включён' if mode == 'monitor' else 'выключен'}",
+        "Отбираются только самые дешёвые объявления каждой группы (модель / фон / символ).",
+        "Оплата и списание Stars не выполняются.",
     ]
     error = status.error or _state["last_error"]
     if error:
         lines.append(f"Ошибка: {error}")
-    lines.append(
-        f"\nАвтобай: {mode}; порог: "
-        f"{config.floor_threshold:g} Stars; потрачено за 24ч: {_guard.spent_24h():g}/{config.autobuy_daily_limit:g}"
-    )
-    if config.floor_threshold <= 0:
-        lines.append("FLOOR_THRESHOLD не задан — автобай ничего не купит.")
     return "\n".join(lines), status
 
 
@@ -98,7 +94,7 @@ def _menu_rows(status):
         if status.exists:
             rows.append([("Заменить сессию", "mp_replace")])
     rows.append([("Обновить статус", "mp_menu")])
-    rows.append([("Автобай: выкл", "mp_ab_off"), ("Dry-run", "mp_ab_dry"), ("Live", "mp_ab_live")])
+    rows.append([("Floor: выкл", "mp_ab_off"), ("Floor: вкл", "mp_ab_monitor")])
     rows.append([("Назад", "home")])
     return rows
 
@@ -142,20 +138,16 @@ async def _disconnect(bot: Bot, chat_id: int, user_id: int):
 
 
 async def _set_mode(bot: Bot, chat_id: int, user_id: int, mode: str):
-    if mode == "live":
-        if config.floor_threshold <= 0:
-            await bot.send_message(chat_id, "Live недоступен: FLOOR_THRESHOLD не задан (> 0).")
-            return
-        if not session_store.session_exists():
-            await bot.send_message(chat_id, "Live недоступен: сначала подключи Marketplace.")
+    if mode == "monitor":
+        if not _auth or not _auth:
+            await bot.send_message(chat_id, "Floor-мониторинг доступен после настройки Marketplace.")
             return
     await _lb.db.set_user_setting(user_id, "autobuy_mode", mode)
     notes = {
-        "off": "Автобай выключен.",
-        "dry": "Dry-run: бот только сообщает, что купил бы, Stars не тратятся.",
-        "live": (
-            f"LIVE: бот будет покупать resale-подарки дешевле {config.floor_threshold:g} Stars "
-            f"(лимит {config.autobuy_daily_limit:g} Stars за 24ч). Реальные Stars будут списываться."
+        "off": "Floor-мониторинг выключен.",
+        "monitor": (
+            "Floor-мониторинг включён. Бот будет сообщать о самых дешёвых объявлениях "
+            "в каждой группе. Покупки и списание Stars не выполняются."
         ),
     }
     await bot.send_message(chat_id, notes[mode])
@@ -187,8 +179,8 @@ async def autobuy_cmd(message: Message, bot: Bot):
         await message.answer("Только для владельца.")
         return
     parts = (message.text or "").split(maxsplit=1)
-    if len(parts) != 2 or parts[1].strip().lower() not in {"off", "dry", "live"}:
-        await message.answer("Формат: /autobuy off | dry | live")
+    if len(parts) != 2 or parts[1].strip().lower() not in {"off", "monitor"}:
+        await message.answer("Формат: /autobuy off | monitor")
         return
     await _set_mode(bot, message.chat.id, message.from_user.id, parts[1].strip().lower())
 
@@ -251,42 +243,33 @@ async def mp_buttons(call: CallbackQuery, bot: Bot):
             )
         elif action == "mp_disconnect_yes":
             await _disconnect(bot, chat_id, call.from_user.id)
-        elif action in ("mp_ab_off", "mp_ab_dry", "mp_ab_live"):
-            await _set_mode(bot, chat_id, call.from_user.id, action.rsplit("_", 1)[1])
+        elif action in ("mp_ab_off", "mp_ab_monitor"):
+            await _set_mode(bot, chat_id, call.from_user.id,
+                            "off" if action == "mp_ab_off" else "monitor")
     except Exception as exc:
         await bot.send_message(chat_id, f"Ошибка: {explain_error(exc)}")
 
 
-# ---- autobuy hook --------------------------------------------------------
+# ---- read-only Floor monitor hook --------------------------------------
 def _fmt(outcome) -> str:
-    label = {
-        "dry": "[dry-run] купил бы", "bought": "КУПЛЕНО",
-        "unknown": "СТАТУС НЕИЗВЕСТЕН", "failed": "не куплено", "stale": "лот устарел",
-    }.get(outcome.status, outcome.status)
-    return f"{label}: gift {outcome.gift_id}, {outcome.slug}, {outcome.price:g} Stars. {outcome.detail}".strip()
+    return (
+        f"Floor-кандидат: gift {outcome.gift_id}, {outcome.slug}, "
+        f"{outcome.price:g} Stars. {outcome.detail}"
+    )
 
 
-async def _run_autobuy(bot: Bot, chat_id: int, user_id: int):
-    global _ledger_loaded
+async def _run_floor_monitor(bot: Bot, chat_id: int, user_id: int):
     mode = str(await _lb.db.get_user_setting(user_id, "autobuy_mode", "off"))
-    if mode not in ("dry", "live") or config.floor_threshold <= 0:
+    if mode != "monitor":
         return
-    if not _ledger_loaded:
-        _guard.restore(str(await _lb.db.get_user_setting(user_id, "autobuy_ledger", "")))
-        _ledger_loaded = True
     rows = [dict(row) for row in await _lb.db.market_active()]
-    outcomes = []
-    try:
-        async with _lb.market_api_lock:
-            outcomes = await autobuy.run_once(
-                rows, mode, config.floor_threshold, _guard,
-                max_per_cycle=config.autobuy_max_per_cycle,
-            )
-    finally:
-        await _lb.db.set_user_setting(user_id, "autobuy_ledger", _guard.export())
-    visible = [item for item in outcomes if item.status != "skipped"]
-    if visible:
-        await _lb.send_long(bot, chat_id, "Автобай:\n" + "\n".join(_fmt(item) for item in visible))
+    async with _lb.market_api_lock:
+        outcomes = autobuy.run_once(rows, mode, _floor_seen)
+    if outcomes:
+        await _lb.send_long(
+            bot, chat_id,
+            "Новые минимальные цены по группам:\n" + "\n".join(_fmt(item) for item in outcomes),
+        )
 
 
 def install(lb) -> None:
@@ -326,12 +309,12 @@ def install(lb) -> None:
         uid = int(user_id if user_id is not None else chat_id)
         if _is_owner(uid):
             try:
-                await _run_autobuy(bot, chat_id, uid)
+                await _run_floor_monitor(bot, chat_id, uid)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 with suppress(Exception):
-                    await bot.send_message(chat_id, f"Автобай: {explain_error(exc)}")
+                    await bot.send_message(chat_id, f"Floor-мониторинг: {explain_error(exc)}")
 
     lb.menu = menu
     lb.sync_market = sync_market
@@ -339,6 +322,6 @@ def install(lb) -> None:
 
 
 async def shutdown() -> None:
-    """Close the auth client (Telethon). Marketplace clients disconnect per call."""
+    """Close the auth client (Telethon)."""
     if _auth is not None:
         await _auth.close()
