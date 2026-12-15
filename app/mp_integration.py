@@ -139,8 +139,9 @@ async def _disconnect(bot: Bot, chat_id: int, user_id: int):
 
 async def _set_mode(bot: Bot, chat_id: int, user_id: int, mode: str):
     if mode == "monitor":
-        if not _auth or not _auth:
-            await bot.send_message(chat_id, "Floor-мониторинг доступен после настройки Marketplace.")
+        status = await _checked()
+        if not status.authorized:
+            await bot.send_message(chat_id, "Сначала подключи Marketplace в этом меню.")
             return
     await _lb.db.set_user_setting(user_id, "autobuy_mode", mode)
     notes = {
