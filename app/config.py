@@ -52,12 +52,6 @@ class Config:
     tg_session_path: str = (os.getenv("TG_SESSION_PATH") or "data/telegram_userbot").strip()
     # TG_SESSION_ENCRYPTION_KEY (existing) or SESSION_ENC_KEY (alias): 32 bytes, hex or base64.
     tg_session_encryption_key: str = _first_env("TG_SESSION_ENCRYPTION_KEY", "SESSION_ENC_KEY")
-    # Autobuy: buy resale gifts priced strictly below this value (Stars). 0 = disabled.
-    floor_threshold: float = _float_env("FLOOR_THRESHOLD", 0)
-    # Rolling 24h spending cap in Stars. 0 blocks all live purchases.
-    autobuy_daily_limit: float = _float_env("AUTOBUY_DAILY_LIMIT", 1000)
-    autobuy_cooldown: int = _int_env("AUTOBUY_COOLDOWN_SECONDS", 60)
-    autobuy_max_per_cycle: int = _int_env("AUTOBUY_MAX_PER_CYCLE", 1)
 
 
 config = Config()
