@@ -67,9 +67,10 @@ def run_once(rows, mode: str, seen: set[str] | None = None) -> list[FloorCandida
     outcomes = []
     for candidate in select_candidates(rows):
         slug = candidate["slug"]
-        if slug in seen:
+        seen_key = f"{slug}:{candidate['price']:g}"
+        if seen_key in seen:
             continue
-        seen.add(slug)
+        seen.add(seen_key)
         outcomes.append(FloorCandidate(
             "floor",
             candidate["gift_id"],
